@@ -1,3 +1,4 @@
+
 from pathlib import Path
 from functools import cached_property
 
@@ -57,6 +58,9 @@ class BaroqueFlute:
     MAGNET_BOSS_WALL = 1
     MAGNET_THICKNESS = 2
     MAGNET_DISTANCE_FROM_PIVOT = 6.5
+
+    TOUCH_MAGNET_GAP = 1.2
+    TOUCH_MAGNET_DISTANCE_FROM_PIVOT = 6
 
     def __init__(self):
         self.length = self.LENGTH_ABOVE_BLOW_HOLE + self.LENGTH_BELOW_BLOW_HOLE
@@ -144,7 +148,7 @@ class BaroqueFlute:
             .cut(cq.Workplane('XY').circle(self.inner_radius).extrude(self.length))
         )
 
-    def magnet_pocket(self, x_from):
+    def magnet_pocket(self, x_from, distance):
         diameter = self.MAGNET_DIAMETER + self.MAGNET_POCKET_CLEARANCE * 2
         depth = self.MAGNET_THICKNESS + self.MAGNET_POCKET_CLEARANCE
 
@@ -152,11 +156,11 @@ class BaroqueFlute:
             cq.Workplane('YZ')
             .circle(diameter/2)
             .extrude(depth)
-            .translate((x_from, 0, self.MAGNET_DISTANCE_FROM_PIVOT))
+            .translate((x_from, 0, distance))
         )
 
-    def magnet_seat(self):
-        boss_top = -self.KEY_THICKNESS/2 - self.MAGNET_GAP
+    def magnet_seat(self, distance, gap):
+        boss_top = -self.KEY_THICKNESS/2 - gap
         boss_bottom = self.outer_radius - self.key_pivot_radius
         pocket_bottom = boss_top - self.MAGNET_THICKNESS - self.MAGNET_POCKET_CLEARANCE
 
@@ -164,10 +168,16 @@ class BaroqueFlute:
             cq.Workplane('YZ')
             .circle(self.MAGNET_DIAMETER/2 + self.MAGNET_POCKET_CLEARANCE + self.MAGNET_BOSS_WALL)
             .extrude(boss_top - boss_bottom)
-            .translate((boss_bottom, 0, self.MAGNET_DISTANCE_FROM_PIVOT))
+            .translate((boss_bottom, 0, distance))
         )
 
-        return boss.val().moved(self.key_pivot), self.magnet_pocket(pocket_bottom).val().moved(self.key_pivot)
+        return boss.val().moved(self.key_pivot), self.magnet_pocket(pocket_bottom, distance).val().moved(self.key_pivot)
+
+    def magnet_seats(self):
+        return [
+            self.magnet_seat(self.MAGNET_DISTANCE_FROM_PIVOT, self.MAGNET_GAP),
+            self.magnet_seat(-self.TOUCH_MAGNET_DISTANCE_FROM_PIVOT, self.TOUCH_MAGNET_GAP),
+        ]
 
     def hinge(self):
         box_center = (self.hinge_outer_radius/2, 0, self.JOINT_LENGTH/2)
@@ -193,15 +203,16 @@ class BaroqueFlute:
         return self.segment(self.body_joint_z, self.foot_joint_z)
 
     def foot(self):
-        boss, pocket = self.magnet_seat()
-
         foot = (
             self.segment(self.foot_joint_z)
             .union(self.pad_seat())
             .union(self.socket(self.foot_joint_z, bonded_below=False).union(self.hinge()))
         )
 
-        return foot.union(boss).cut(pocket)
+        for boss, pocket in self.magnet_seats():
+            foot = foot.union(boss).cut(pocket)
+
+        return foot
 
     def key(self):
         shaft = (
@@ -214,7 +225,8 @@ class BaroqueFlute:
             .rotate((0, 0, 0), (0, 0, 1), 90)
             .rotate((0, 0, 0), (0, 1, 0), 90)
             .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.key_pivot_hole_radius))
-            .cut(self.magnet_pocket(-self.KEY_THICKNESS/2))
+            .cut(self.magnet_pocket(-self.KEY_THICKNESS/2, self.MAGNET_DISTANCE_FROM_PIVOT))
+            .cut(self.magnet_pocket(-self.KEY_THICKNESS/2, -self.TOUCH_MAGNET_DISTANCE_FROM_PIVOT))
         )
 
         pad_key_slot = cq.Workplane('YZ').box(self.KEY_WIDTH, self.KEY_LENGTH + self.PAD_KEY_SLOT_CLEARANCE, self.KEY_THICKNESS).val().moved(self.key_pivot)
