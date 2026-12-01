@@ -6,6 +6,9 @@ import cadquery as cq
 class BaroqueFlute:
     BORE_DIAMETER = 19
 
+    TENON_LENGTH = 14
+    TENON_CHAMFER = 0.5
+
     WALL_THICKNESS = 1.5
 
     CORK_DISTANCE = 8
@@ -31,6 +34,9 @@ class BaroqueFlute:
     KEY_PROFILE_FILE = Path(__file__).with_name('key.dxf')
     KEY_ANGLE_DEGREES = 6
     KEY_PIVOT_DIAMETER = 1
+
+    TAPE_RECESS_DEPTH = 0.2
+    TAPE_RECESS_LENGTH = 12.2
 
     HINGE_WIDTH = 15
     HINGE_RADIAL_EXTENT = 7.5
@@ -84,6 +90,10 @@ class BaroqueFlute:
         self.keyed_hole_z = self.z(self.TONE_HOLE_POSITIONS[-1])
         self.foot_joint_z = self.keyed_hole_z - self.tone_hole_radius - self.FOOT_JOINT_MARGIN - self.JOINT_LENGTH/2
 
+        self.head_split_z = self.joint_split(self.head_joint_z, bonded_below=True)
+        self.body_split_z = self.joint_split(self.body_joint_z, bonded_below=True)
+        self.foot_split_z = self.joint_split(self.foot_joint_z, bonded_below=False)
+
         self.key_pivot = cq.Location(
             cq.Vector(self.key_pivot_radius, 0, self.foot_joint_z),
             cq.Vector(0, -1, 0),
@@ -133,9 +143,46 @@ class BaroqueFlute:
     def socket(self, z, bonded_below):
         sleeve = self.pipe(self.socket_outer_radius, self.socket_radius, self.JOINT_LENGTH)
 
-        bond = self.pipe(self.socket_radius, self.outer_radius, self.JOINT_LENGTH/2).translate((0, 0, 0 if bonded_below else self.JOINT_LENGTH/2))
+        bond = self.pipe(self.socket_radius, self.outer_radius, self.JOINT_LENGTH - self.TENON_LENGTH).translate((0, 0, 0 if bonded_below else self.TENON_LENGTH))
 
         return sleeve.union(bond).translate((0, 0, z - self.JOINT_LENGTH/2))
+
+    def joint_split(self, z, bonded_below):
+        offset = self.JOINT_LENGTH/2 - self.TENON_LENGTH
+
+        return z + offset if bonded_below else z - offset
+
+    def tape_recess(self, z, piece_above):
+        direction = 1 if piece_above else -1
+
+        land = (self.TENON_LENGTH - self.TENON_CHAMFER - self.TAPE_RECESS_LENGTH) / 2
+
+        start = z + direction * (self.TENON_CHAMFER + land)
+
+        end = start + direction * self.TAPE_RECESS_LENGTH
+
+        inner = self.outer_radius - self.TAPE_RECESS_DEPTH
+
+        outer = self.socket_radius
+
+        return (
+            cq.Workplane('XZ')
+            .polyline([(inner, start), (outer, start), (outer, end), (inner, end)])
+            .close()
+            .revolve(360, (0, 0, 0), (0, 1, 0))
+        )
+
+    def tenon_chamfer(self, z, piece_above):
+        c = self.TENON_CHAMFER
+
+        tip = z + c if piece_above else z - c
+
+        return (
+            cq.Workplane('XZ')
+            .polyline([(self.outer_radius - c, z), (self.outer_radius + c, z), (self.outer_radius + c, tip), (self.outer_radius, tip)])
+            .close()
+            .revolve(360, (0, 0, 0), (0, 1, 0))
+        )
 
     def pad_seat(self):
         return (
@@ -195,17 +242,28 @@ class BaroqueFlute:
         )
 
     def head(self):
-        return self.segment(0, self.head_joint_z).union(self.socket(self.head_joint_z, bonded_below=True))
+        return self.segment(0, self.head_split_z).union(self.socket(self.head_joint_z, bonded_below=True))
 
     def upper_body(self):
-        return self.segment(self.head_joint_z, self.body_joint_z).union(self.socket(self.body_joint_z, bonded_below=True))
+        return (
+            self.segment(self.head_split_z, self.body_split_z)
+            .cut(self.tenon_chamfer(self.head_split_z, piece_above=True))
+            .cut(self.tape_recess(self.head_split_z, piece_above=True))
+            .union(self.socket(self.body_joint_z, bonded_below=True))
+        )
 
     def lower_body(self):
-        return self.segment(self.body_joint_z, self.foot_joint_z)
+        return (
+            self.segment(self.body_split_z, self.foot_split_z)
+            .cut(self.tenon_chamfer(self.body_split_z, piece_above=True))
+            .cut(self.tape_recess(self.body_split_z, piece_above=True))
+            .cut(self.tenon_chamfer(self.foot_split_z, piece_above=False))
+            .cut(self.tape_recess(self.foot_split_z, piece_above=False))
+        )
 
     def foot(self):
         foot = (
-            self.segment(self.foot_joint_z)
+            self.segment(self.foot_split_z)
             .union(self.pad_seat())
             .union(self.socket(self.foot_joint_z, bonded_below=False).union(self.hinge()))
         )
@@ -213,7 +271,9 @@ class BaroqueFlute:
         for boss, pocket in self.magnet_seats():
             foot = foot.union(boss).cut(pocket)
 
-        return foot
+        tenon_bore = cq.Workplane('XY').circle(self.socket_radius).extrude(self.TENON_LENGTH).translate((0, 0, self.foot_joint_z - self.JOINT_LENGTH/2))
+
+        return foot.cut(tenon_bore)
 
     def key(self):
         shaft = (
