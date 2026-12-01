@@ -1,5 +1,3 @@
-import math
-
 from pathlib import Path
 from functools import cached_property
 
@@ -21,8 +19,6 @@ class BaroqueFlute:
     PAD_SEAT_DEPTH = 2
     PAD_SEAT_HEIGHT = 1
     PAD_PLUG_LENGTH = 1.2
-    PAD_SEAT_TOP_WIDTH = 0.6
-    PAD_PLUG_TAPER_DEGREES = 30
 
     FOOT_JOINT_MARGIN = 5
 
@@ -47,6 +43,13 @@ class BaroqueFlute:
     LENGTH_ABOVE_BLOW_HOLE = 70
     LENGTH_BELOW_BLOW_HOLE = 520
 
+    JOINT_CLEARANCE = 0.05
+    PAD_PLUG_CLEARANCE = 0.1
+    KEY_PIVOT_CLEARANCE = 0.3
+    HINGE_SLOT_CLEARANCE = 0.3
+    PAD_KEY_SLOT_CLEARANCE = 1
+    MAGNET_POCKET_CLEARANCE = 0
+
     HEAD_JOINT_FROM_BLOW_HOLE = 130
 
     MAGNET_GAP = 0.5
@@ -54,17 +57,6 @@ class BaroqueFlute:
     MAGNET_BOSS_WALL = 1
     MAGNET_THICKNESS = 2
     MAGNET_DISTANCE_FROM_PIVOT = 6.5
-
-    PAD_PIN_DISTANCE_FROM_PIVOT = 17.5
-
-    JOINT_CLEARANCE = 0.05
-    PAD_PLUG_CLEARANCE = 0.1
-    KEY_PIVOT_CLEARANCE = 0.3
-    HINGE_SLOT_CLEARANCE = 0.3
-    PAD_KEY_SLOT_CLEARANCE = 1
-    MAGNET_POCKET_CLEARANCE = 0
-    PAD_KEY_SLOT_WIDTH_CLEARANCE = 0.2
-    PAD_KEY_SLOT_ROCKING_CLEARANCE = 0.3
 
     TOUCH_MAGNET_GAP = 1.2
     TOUCH_MAGNET_DISTANCE_FROM_PIVOT = 6
@@ -146,22 +138,12 @@ class BaroqueFlute:
         return sleeve.union(bond).translate((0, 0, z - self.JOINT_LENGTH/2))
 
     def pad_seat(self):
-        top = self.outer_radius + self.PAD_SEAT_HEIGHT
-
-        bottom = self.outer_radius - self.PAD_SEAT_DEPTH
-
-        inner = self.tone_hole_radius
-
-        outer = inner + self.PAD_SEAT_WALL
-
-        edge = inner + self.PAD_SEAT_TOP_WIDTH
-
         return (
-            cq.Workplane('XY')
-            .polyline([(bottom, inner), (bottom, outer), (top - (outer - edge), outer), (top, edge), (top, inner)])
-            .close()
-            .revolve(360, (0, 0, 0), (1, 0, 0))
-            .translate((0, 0, self.keyed_hole_z))
+            cq.Workplane('YZ')
+            .circle(self.tone_hole_radius)
+            .circle(self.tone_hole_radius + self.PAD_SEAT_WALL)
+            .extrude(self.PAD_SEAT_DEPTH + self.PAD_SEAT_HEIGHT)
+            .translate((self.outer_radius - self.PAD_SEAT_DEPTH, 0, self.keyed_hole_z))
             .cut(cq.Workplane('XY').circle(self.inner_radius).extrude(self.length))
         )
 
@@ -246,41 +228,20 @@ class BaroqueFlute:
             .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.key_pivot_hole_radius))
             .cut(self.magnet_pocket(-self.KEY_THICKNESS/2, self.MAGNET_DISTANCE_FROM_PIVOT))
             .cut(self.magnet_pocket(-self.KEY_THICKNESS/2, -self.TOUCH_MAGNET_DISTANCE_FROM_PIVOT))
-            .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.key_pivot_hole_radius).translate((0, 0, self.PAD_PIN_DISTANCE_FROM_PIVOT)))
         )
 
-        pad_key_slot = (
-            cq.Workplane('YZ')
-            .box(
-                self.KEY_WIDTH + self.PAD_KEY_SLOT_WIDTH_CLEARANCE,
-                self.KEY_LENGTH + self.PAD_KEY_SLOT_CLEARANCE,
-                self.KEY_THICKNESS + self.PAD_KEY_SLOT_ROCKING_CLEARANCE
-            )
-            .val()
-            .moved(self.key_pivot)
-        )
-
-        pad_pin_hole = (
-            cq.Workplane('XZ')
-            .cylinder(self.PAD_RADIUS * 2, self.KEY_PIVOT_DIAMETER/2)
-            .translate((0, 0, self.PAD_PIN_DISTANCE_FROM_PIVOT))
-            .val()
-            .moved(self.key_pivot)
-        )
-
-        plug_base = self.tone_hole_radius - self.PAD_PLUG_CLEARANCE
-
-        plug_tip = plug_base - self.PAD_PLUG_LENGTH * math.tan(math.radians(self.PAD_PLUG_TAPER_DEGREES))
-
-        plug = cq.Solid.makeCone(plug_base, plug_tip, self.PAD_PLUG_LENGTH, cq.Vector(-self.KEY_THICKNESS/2, 0, 0), cq.Vector(-1, 0, 0))
+        pad_key_slot = cq.Workplane('YZ').box(self.KEY_WIDTH, self.KEY_LENGTH + self.PAD_KEY_SLOT_CLEARANCE, self.KEY_THICKNESS).val().moved(self.key_pivot)
 
         pad = (
             cq.Workplane('YZ')
             .cylinder(self.KEY_THICKNESS, self.PAD_RADIUS)
-            .union(plug)
+            .union(
+                cq.Workplane('YZ')
+                .cylinder(self.PAD_PLUG_LENGTH * 2, self.tone_hole_radius - self.PAD_PLUG_CLEARANCE)
+                .translate((-self.KEY_THICKNESS/2, 0, 0))
+            )
             .translate((self.outer_radius + self.KEY_THICKNESS/2 + self.PAD_SEAT_HEIGHT, 0, self.keyed_hole_z))
             .cut(pad_key_slot)
-            .cut(pad_pin_hole)
         )
 
         return shaft.val().moved(self.key_pivot), pad
