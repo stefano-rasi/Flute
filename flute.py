@@ -43,13 +43,6 @@ class BaroqueFlute:
     LENGTH_ABOVE_BLOW_HOLE = 70
     LENGTH_BELOW_BLOW_HOLE = 520
 
-    JOINT_CLEARANCE = 0.05
-    PAD_PLUG_CLEARANCE = 0.1
-    KEY_PIVOT_CLEARANCE = 0.3
-    HINGE_SLOT_CLEARANCE = 0.3
-    PAD_KEY_SLOT_CLEARANCE = 0.5
-    MAGNET_POCKET_CLEARANCE = 0.1
-
     HEAD_JOINT_FROM_BLOW_HOLE = 130
 
     MAGNET_GAP = 0.5
@@ -57,6 +50,14 @@ class BaroqueFlute:
     MAGNET_BOSS_WALL = 1
     MAGNET_THICKNESS = 2
     MAGNET_DISTANCE_FROM_PIVOT = 6.5
+
+    JOINT_CLEARANCE = 0.05
+    PAD_PLUG_CLEARANCE = 0.1
+    KEY_PIVOT_CLEARANCE = 0.3
+    HINGE_SLOT_CLEARANCE = 0.3
+    PAD_KEY_SLOT_CLEARANCE = 0.5
+    MAGNET_POCKET_CLEARANCE = 0.05
+    PAD_KEY_SLOT_SIDE_CLEARANCE = -0.1
 
     TOUCH_MAGNET_GAP = 0.2
     TOUCH_MAGNET_DISTANCE_FROM_PIVOT = 6.5
@@ -234,7 +235,7 @@ class BaroqueFlute:
             .cut(self.magnet_pocket(-self.KEY_THICKNESS/2, -self.TOUCH_MAGNET_DISTANCE_FROM_PIVOT))
         )
 
-        pad_key_slot = cq.Workplane('YZ').box(self.KEY_WIDTH, self.KEY_LENGTH + self.PAD_KEY_SLOT_CLEARANCE, self.KEY_THICKNESS).val().moved(self.key_pivot)
+        pad_key_slot = cq.Workplane('YZ').box(self.KEY_WIDTH + self.PAD_KEY_SLOT_SIDE_CLEARANCE, self.KEY_LENGTH + self.PAD_KEY_SLOT_CLEARANCE, self.KEY_THICKNESS).val().moved(self.key_pivot)
 
         pad = (
             cq.Workplane('YZ')
