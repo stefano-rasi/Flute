@@ -47,8 +47,8 @@ class BaroqueFlute:
     PAD_PLUG_CLEARANCE = 0.1
     KEY_PIVOT_CLEARANCE = 0.3
     HINGE_SLOT_CLEARANCE = 0.3
-    PAD_KEY_SLOT_CLEARANCE = 1
-    MAGNET_POCKET_CLEARANCE = 0
+    PAD_KEY_SLOT_CLEARANCE = 0.5
+    MAGNET_POCKET_CLEARANCE = 0.1
 
     HEAD_JOINT_FROM_BLOW_HOLE = 130
 
@@ -58,8 +58,8 @@ class BaroqueFlute:
     MAGNET_THICKNESS = 2
     MAGNET_DISTANCE_FROM_PIVOT = 6.5
 
-    TOUCH_MAGNET_GAP = 1.2
-    TOUCH_MAGNET_DISTANCE_FROM_PIVOT = 6
+    TOUCH_MAGNET_GAP = 0.2
+    TOUCH_MAGNET_DISTANCE_FROM_PIVOT = 6.5
 
     def __init__(self):
         self.length = self.LENGTH_ABOVE_BLOW_HOLE + self.LENGTH_BELOW_BLOW_HOLE
@@ -159,7 +159,7 @@ class BaroqueFlute:
             .translate((x_from, 0, distance))
         )
 
-    def magnet_seat(self, distance, gap):
+    def magnet_seat(self, distance, gap, angle):
         boss_top = -self.KEY_THICKNESS/2 - gap
         boss_bottom = self.outer_radius - self.key_pivot_radius
 
@@ -172,12 +172,14 @@ class BaroqueFlute:
             .translate((boss_bottom, 0, distance))
         )
 
-        return boss.val().moved(self.key_pivot), self.magnet_pocket(pocket_bottom, distance).val().moved(self.key_pivot)
+        location = cq.Location(cq.Vector(self.key_pivot_radius, 0, self.foot_joint_z), cq.Vector(0, -1, 0), angle)
+
+        return boss.val().moved(location), self.magnet_pocket(pocket_bottom, distance).val().moved(location)
 
     def magnet_seats(self):
         return [
-            self.magnet_seat(self.MAGNET_DISTANCE_FROM_PIVOT, self.MAGNET_GAP),
-            self.magnet_seat(-self.TOUCH_MAGNET_DISTANCE_FROM_PIVOT, self.TOUCH_MAGNET_GAP),
+            self.magnet_seat(self.MAGNET_DISTANCE_FROM_PIVOT, self.MAGNET_GAP, self.KEY_ANGLE_DEGREES),
+            self.magnet_seat(-self.TOUCH_MAGNET_DISTANCE_FROM_PIVOT, self.TOUCH_MAGNET_GAP, -self.KEY_ANGLE_DEGREES),
         ]
 
     def hinge(self):
@@ -213,7 +215,9 @@ class BaroqueFlute:
         for boss, pocket in self.magnet_seats():
             foot = foot.union(boss).cut(pocket)
 
-        return foot
+        tenon_bore = cq.Workplane('XY').circle(self.socket_radius).extrude(self.JOINT_LENGTH/2).translate((0, 0, self.foot_joint_z - self.JOINT_LENGTH/2))
+
+        return foot.cut(tenon_bore)
 
     def key(self):
         shaft = (
