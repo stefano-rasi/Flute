@@ -17,8 +17,11 @@ class BaroqueFlute:
     PAD_RADIUS = 6.5
     PAD_SEAT_WALL = 1
     PAD_SEAT_DEPTH = 2
-    PAD_SEAT_HEIGHT = 1
-    PAD_PLUG_LENGTH = 1.2
+    PAD_SEAT_HEIGHT = 0.1
+    PAD_FACING_THICKNESS = 1
+    PAD_FACING_COMPRESSION = 0.1
+    PAD_FACING_DIAMETER = 10
+    PAD_RIM_HEIGHT = 0.5
 
     FOOT_JOINT_MARGIN = 5
 
@@ -44,11 +47,11 @@ class BaroqueFlute:
     LENGTH_BELOW_BLOW_HOLE = 520
 
     JOINT_CLEARANCE = 0.05
-    PAD_PLUG_CLEARANCE = 0.1
     KEY_PIVOT_CLEARANCE = 0.2
     HINGE_SLOT_CLEARANCE = 0.2
     PAD_KEY_SLOT_CLEARANCE = 1
     MAGNET_POCKET_CLEARANCE = 0
+    PAD_RIM_CLEARANCE = 0.1
 
     HEAD_JOINT_FROM_BLOW_HOLE = 130
 
@@ -224,10 +227,12 @@ class BaroqueFlute:
             .cylinder(self.KEY_THICKNESS, self.PAD_RADIUS)
             .union(
                 cq.Workplane('YZ')
-                .cylinder(self.PAD_PLUG_LENGTH * 2, self.tone_hole_radius - self.PAD_PLUG_CLEARANCE)
+                .circle(self.PAD_RADIUS)
+                .circle(self.PAD_FACING_DIAMETER/2 + self.PAD_RIM_CLEARANCE)
+                .extrude(-self.PAD_RIM_HEIGHT)
                 .translate((-self.KEY_THICKNESS/2, 0, 0))
             )
-            .translate((self.outer_radius + self.KEY_THICKNESS/2 + self.PAD_SEAT_HEIGHT, 0, self.keyed_hole_z))
+            .translate((self.outer_radius + self.PAD_SEAT_HEIGHT + self.PAD_FACING_THICKNESS - self.PAD_FACING_COMPRESSION + self.KEY_THICKNESS/2, 0, self.keyed_hole_z))
             .cut(pad_key_slot)
         )
 
