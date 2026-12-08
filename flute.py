@@ -1,4 +1,5 @@
 import math
+
 from pathlib import Path
 from functools import cached_property
 
@@ -23,9 +24,12 @@ class BaroqueFlute:
     KEY_WIDTH = 5
     KEY_LENGTH = 40
     KEY_THICKNESS = 4
+    KEY_STOP_MARGIN = 1
     KEY_PIVOT_OFFSET = 4
     KEY_PROFILE_FILE = Path(__file__).with_name('key.dxf')
+    KEY_STOP_DIAMETER = 4
     KEY_ANGLE_DEGREES = 6
+    KEY_TRAVEL_DEGREES = 10
     KEY_PIVOT_DIAMETER = 1
     KEY_PIVOT_CLEARANCE = 0.2
 
@@ -50,9 +54,11 @@ class BaroqueFlute:
     LENGTH_BELOW_BLOW_HOLE = 520
 
     SPRING_PRELOAD = 1
+    SPRING_WINDOW_MARGIN = 2
     SPRING_WIRE_DIAMETER = 0.6
     SPRING_HOLE_CLEARANCE = 0.1
     SPRING_TIP_FROM_PIVOT = 6
+    SPRING_HOLE_END_MARGIN = 1
     SPRING_EXIT_FROM_PIVOT = 22
 
     HEAD_JOINT_FROM_BLOW_HOLE = 130
@@ -166,17 +172,28 @@ class BaroqueFlute:
     def lower_body(self):
         return self.segment(self.body_joint_z, self.foot_joint_z)
 
+    def spring_window(self):
+        bottom = self.foot_joint_z - self.JOINT_LENGTH/2
+        top = self.foot_joint_z - self.SPRING_TIP_FROM_PIVOT + self.SPRING_WINDOW_MARGIN
+
+        return (
+            cq.Workplane('XY')
+            .box(self.hinge_outer_radius - self.outer_radius, self.KEY_WIDTH + self.HINGE_SLOT_CLEARANCE, top - bottom + 1, centered=(False, True, False))
+            .translate((self.outer_radius, 0, bottom - 1))
+        )
+
     def foot(self):
         return (
             self.segment(self.foot_joint_z)
             .union(self.pad_seat())
             .union(self.socket(self.foot_joint_z, bonded_below=False).union(self.hinge()))
+            .cut(self.spring_window())
         )
 
     def spring_wire(self, diameter, start_z):
         angle = math.radians(self.KEY_ANGLE_DEGREES)
 
-        surface = (self.socket_outer_radius - self.key_pivot_radius - self.SPRING_TIP_FROM_PIVOT * math.sin(angle)) / math.cos(angle)
+        surface = (self.outer_radius - self.key_pivot_radius - self.SPRING_TIP_FROM_PIVOT * math.sin(angle)) / math.cos(angle)
 
         exit = cq.Vector(-self.KEY_THICKNESS/2, 0, -self.SPRING_EXIT_FROM_PIVOT)
         tip = cq.Vector(surface - self.SPRING_PRELOAD, 0, -self.SPRING_TIP_FROM_PIVOT)
@@ -186,25 +203,42 @@ class BaroqueFlute:
 
         return cq.Solid.makeCylinder(diameter/2, (tip - start).Length, start, direction)
 
-    def key(self):
-        shaft = (
+    def key_blank(self, bottom):
+        return (
             cq.importers.importDXF(self.KEY_PROFILE_FILE)
             .wires()
             .toPending()
             .mirrorY()
-            .extrude(self.KEY_THICKNESS)
-            .translate((0, self.KEY_LENGTH/2, -self.KEY_THICKNESS/2))
+            .extrude(self.KEY_THICKNESS/2 - bottom)
+            .translate((0, self.KEY_LENGTH/2, bottom))
             .rotate((0, 0, 0), (0, 0, 1), 90)
             .rotate((0, 0, 0), (0, 1, 0), 90)
         )
 
+    def key_stop(self, lever_end):
+        angle = math.radians(self.KEY_ANGLE_DEGREES - self.KEY_TRAVEL_DEGREES)
+
+        center = lever_end + self.KEY_STOP_DIAMETER/2 + self.KEY_STOP_MARGIN
+        contact = center - self.KEY_STOP_DIAMETER/2
+        bottom = (self.outer_radius - self.key_pivot_radius + contact * math.sin(angle)) / math.cos(angle)
+
+        return (
+            cq.Workplane('YZ')
+            .circle(self.KEY_STOP_DIAMETER/2)
+            .extrude(-self.KEY_THICKNESS/2 - bottom + 1)
+            .translate((bottom, 0, center))
+        )
+
+    def key(self):
+        shaft = self.key_blank(-self.KEY_THICKNESS/2)
+
         lever_end = shaft.val().BoundingBox().zmin
 
-        spring = self.spring_wire(self.SPRING_WIRE_DIAMETER, lever_end)
-        spring_hole = self.spring_wire(self.SPRING_WIRE_DIAMETER + self.SPRING_HOLE_CLEARANCE, lever_end - 1)
+        spring_hole = self.spring_wire(self.SPRING_WIRE_DIAMETER + self.SPRING_HOLE_CLEARANCE, lever_end + self.SPRING_HOLE_END_MARGIN)
 
         shaft = (
             shaft
+            .union(self.key_stop(lever_end))
             .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.key_pivot_hole_radius))
             .cut(spring_hole)
         )
@@ -223,7 +257,7 @@ class BaroqueFlute:
             .cut(pad_key_slot)
         )
 
-        return shaft.val().moved(self.key_pivot), spring.moved(self.key_pivot), pad
+        return shaft.val().moved(self.key_pivot), pad
 
 GREEN = 'hsl(120, 100%, 45%)'
 YELLOW = 'hsl(55, 100%, 50%)'
