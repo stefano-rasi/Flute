@@ -1,7 +1,16 @@
+from enum import Enum, auto
 from pathlib import Path
 from functools import cached_property
 
 import cadquery as cq
+
+class Tenon(Enum):
+    FLAT = auto()
+    RECESSED = auto()
+
+class KeyAction(Enum):
+    SPRING = auto()
+    MAGNETS = auto()
 
 class BaroqueFlute:
     BORE_DIAMETER = 19
@@ -33,7 +42,7 @@ class BaroqueFlute:
 
     HINGE_WIDTH = 15
     HINGE_RADIAL_EXTENT = 7.5
-    HINGE_SLOT_CLEARANCE = 0.2
+    HINGE_SLOT_CLEARANCE = 0.4
 
     BODY_SPLIT_AFTER_HOLE = 3
 
@@ -56,7 +65,22 @@ class BaroqueFlute:
     SPRING_BASE_THICKNESS = 1.5
     SPRING_DISTANCE_FROM_PIVOT = 10
 
-    def __init__(self):
+    MAGNET_GAP = 0.5
+    MAGNET_DIAMETER = 4
+    MAGNET_BOSS_WALL = 1
+    MAGNET_THICKNESS = 2
+    MAGNET_POCKET_CLEARANCE = 0.05
+    MAGNET_DISTANCE_FROM_PIVOT = 6.5
+
+    TENON_CHAMFER = 0.5
+    TENON_RECESS_DEPTH = 0.3
+    TENON_RECESS_TIP_MARGIN = 1.5
+    TENON_RECESS_SHOULDER_MARGIN = 1.5
+
+    def __init__(self, key_action=KeyAction.SPRING, tenon=Tenon.RECESSED):
+        self.key_action = key_action
+        self.tenon = tenon
+
         self.length = self.LENGTH_ABOVE_BLOW_HOLE + self.LENGTH_BELOW_BLOW_HOLE
 
         self.inner_radius = self.BORE_DIAMETER/2
@@ -132,6 +156,40 @@ class BaroqueFlute:
 
         return sleeve.union(bond).translate((0, 0, z - self.JOINT_LENGTH/2))
 
+    def tenon_recess(self, z, piece_above):
+        direction = 1 if piece_above else -1
+
+        start = z + direction * self.TENON_RECESS_TIP_MARGIN
+        end = z + direction * (self.JOINT_LENGTH/2 - self.TENON_RECESS_SHOULDER_MARGIN)
+
+        inner = self.outer_radius - self.TENON_RECESS_DEPTH
+        outer = self.socket_radius
+
+        return (
+            cq.Workplane('XZ')
+            .polyline([(inner, start), (outer, start), (outer, end), (inner, end)])
+            .close()
+            .revolve(360, (0, 0, 0), (0, 1, 0))
+        )
+
+    def tenon_chamfer(self, z, piece_above):
+        c = self.TENON_CHAMFER
+
+        tip = z + c if piece_above else z - c
+
+        return (
+            cq.Workplane('XZ')
+            .polyline([(self.outer_radius - c, z), (self.outer_radius + c, z), (self.outer_radius + c, tip), (self.outer_radius, tip)])
+            .close()
+            .revolve(360, (0, 0, 0), (0, 1, 0))
+        )
+
+    def shape_tenon(self, piece, z, piece_above):
+        if self.tenon is Tenon.RECESSED:
+            piece = piece.cut(self.tenon_chamfer(z, piece_above)).cut(self.tenon_recess(z, piece_above))
+
+        return piece
+
     def pad_seat(self):
         return (
             cq.Workplane('YZ')
@@ -141,6 +199,33 @@ class BaroqueFlute:
             .translate((self.outer_radius - self.PAD_SEAT_DEPTH, 0, self.keyed_hole_z))
             .cut(cq.Workplane('XY').circle(self.inner_radius).extrude(self.length))
         )
+
+    def magnet_pocket(self, x_from):
+        depth = self.MAGNET_THICKNESS + self.MAGNET_POCKET_CLEARANCE
+
+        diameter = self.MAGNET_DIAMETER + self.MAGNET_POCKET_CLEARANCE * 2
+
+        return (
+            cq.Workplane('YZ')
+            .circle(diameter/2)
+            .extrude(depth)
+            .translate((x_from, 0, self.MAGNET_DISTANCE_FROM_PIVOT))
+        )
+
+    def magnet_seat(self):
+        boss_top = -self.KEY_THICKNESS/2 - self.MAGNET_GAP
+        boss_bottom = self.outer_radius - self.key_pivot_radius
+
+        pocket_bottom = boss_top - self.MAGNET_THICKNESS - self.MAGNET_POCKET_CLEARANCE
+
+        boss = (
+            cq.Workplane('YZ')
+            .circle(self.MAGNET_DIAMETER/2 + self.MAGNET_POCKET_CLEARANCE + self.MAGNET_BOSS_WALL)
+            .extrude(boss_top - boss_bottom)
+            .translate((boss_bottom, 0, self.MAGNET_DISTANCE_FROM_PIVOT))
+        )
+
+        return boss.val().moved(self.key_pivot), self.magnet_pocket(pocket_bottom).val().moved(self.key_pivot)
 
     def hinge(self):
         box_center = (self.hinge_outer_radius/2, 0, self.JOINT_LENGTH/2)
@@ -160,17 +245,29 @@ class BaroqueFlute:
         return self.segment(0, self.head_joint_z).union(self.socket(self.head_joint_z, bonded_below=True))
 
     def upper_body(self):
-        return self.segment(self.head_joint_z, self.body_joint_z).union(self.socket(self.body_joint_z, bonded_below=True))
+        upper_body = self.shape_tenon(self.segment(self.head_joint_z, self.body_joint_z), self.head_joint_z, piece_above=True)
+
+        return upper_body.union(self.socket(self.body_joint_z, bonded_below=True))
 
     def lower_body(self):
-        return self.segment(self.body_joint_z, self.foot_joint_z)
+        lower_body = self.segment(self.body_joint_z, self.foot_joint_z)
+        lower_body = self.shape_tenon(lower_body, self.body_joint_z, piece_above=True)
+        lower_body = self.shape_tenon(lower_body, self.foot_joint_z, piece_above=False)
+
+        return lower_body
 
     def foot(self):
-        return (
+        foot = (
             self.segment(self.foot_joint_z)
             .union(self.pad_seat())
             .union(self.socket(self.foot_joint_z, bonded_below=False).union(self.hinge()))
         )
+
+        if self.key_action is KeyAction.MAGNETS:
+            boss, pocket = self.magnet_seat()
+            foot = foot.union(boss).cut(pocket)
+
+        return foot
 
     def key(self):
         spring = (
@@ -198,8 +295,12 @@ class BaroqueFlute:
             .rotate((0, 0, 0), (0, 0, 1), 90)
             .rotate((0, 0, 0), (0, 1, 0), 90)
             .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.key_pivot_hole_radius))
-            .cut(spring)
         )
+
+        if self.key_action is KeyAction.SPRING:
+            shaft = shaft.cut(spring)
+        else:
+            shaft = shaft.cut(self.magnet_pocket(-self.KEY_THICKNESS/2))
 
         pad_key_slot = cq.Workplane('YZ').box(self.KEY_WIDTH, self.KEY_LENGTH + self.PAD_KEY_SLOT_CLEARANCE, self.KEY_THICKNESS).val().moved(self.key_pivot)
 
@@ -215,7 +316,10 @@ class BaroqueFlute:
             .cut(pad_key_slot)
         )
 
-        return shaft.val().moved(self.key_pivot), spring.val().moved(self.key_pivot), pad
+        if self.key_action is KeyAction.SPRING:
+            return shaft.val().moved(self.key_pivot), spring.val().moved(self.key_pivot), pad
+
+        return shaft.val().moved(self.key_pivot), pad
 
 GREEN = 'hsl(120, 100%, 45%)'
 YELLOW = 'hsl(55, 100%, 50%)'
