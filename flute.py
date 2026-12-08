@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 from functools import cached_property
 
@@ -22,9 +23,12 @@ class BaroqueFlute:
     KEY_WIDTH = 5
     KEY_LENGTH = 40
     KEY_THICKNESS = 4
+    KEY_STOP_MARGIN = 1
     KEY_PIVOT_OFFSET = 4
     KEY_PROFILE_FILE = Path(__file__).with_name('key.dxf')
     KEY_ANGLE_DEGREES = 6
+    KEY_STOP_DIAMETER = 4
+    KEY_TRAVEL_DEGREES = 10
     KEY_PIVOT_DIAMETER = 1
     KEY_PIVOT_CLEARANCE = 0.2
 
@@ -48,13 +52,17 @@ class BaroqueFlute:
     LENGTH_ABOVE_BLOW_HOLE = 70
     LENGTH_BELOW_BLOW_HOLE = 520
 
-    HEAD_JOINT_FROM_BLOW_HOLE = 130
+    SPRING_WIDTH = 4
+    SPRING_PRELOAD = 1.25
+    SPRING_TIP_THICKNESS = 0.8
+    SPRING_WINDOW_MARGIN = 2
+    SPRING_ROOT_THICKNESS = 1.8
+    SPRING_SLOT_CLEARANCE = 0.2
+    SPRING_TIP_FROM_PIVOT = 5
+    SPRING_EXIT_FROM_PIVOT = 22
+    SPRING_SLOT_END_MARGIN = 1
 
-    SPRING_LENGTH = 8
-    SPRING_ANGLE_DEGREES = 45
-    SPRING_TIP_THICKNESS = 0.5
-    SPRING_BASE_THICKNESS = 1.5
-    SPRING_DISTANCE_FROM_PIVOT = 10
+    HEAD_JOINT_FROM_BLOW_HOLE = 130
 
     def __init__(self):
         self.length = self.LENGTH_ABOVE_BLOW_HOLE + self.LENGTH_BELOW_BLOW_HOLE
@@ -165,40 +173,109 @@ class BaroqueFlute:
     def lower_body(self):
         return self.segment(self.body_joint_z, self.foot_joint_z)
 
+    def spring_window(self):
+        bottom = self.foot_joint_z - self.JOINT_LENGTH/2
+        top = self.foot_joint_z - self.SPRING_TIP_FROM_PIVOT + self.SPRING_WINDOW_MARGIN
+
+        return (
+            cq.Workplane('XY')
+            .box(self.hinge_outer_radius - self.outer_radius, self.KEY_WIDTH + self.HINGE_SLOT_CLEARANCE, top - bottom + 1, centered=(False, True, False))
+            .translate((self.outer_radius, 0, bottom - 1))
+        )
+
     def foot(self):
         return (
             self.segment(self.foot_joint_z)
             .union(self.pad_seat())
             .union(self.socket(self.foot_joint_z, bonded_below=False).union(self.hinge()))
+            .cut(self.spring_window())
         )
 
-    def key(self):
-        spring = (
+    def spring_profile(self, start_z, extra, deflection):
+        angle = math.radians(self.KEY_ANGLE_DEGREES)
+        open_angle = math.radians(self.KEY_ANGLE_DEGREES - self.KEY_TRAVEL_DEGREES)
+
+        def surface(z, angle):
+            return (self.outer_radius - self.key_pivot_radius + z * math.sin(angle)) / math.cos(angle)
+
+        exit_z = -self.SPRING_EXIT_FROM_PIVOT
+        tip_z = -self.SPRING_TIP_FROM_PIVOT
+
+        open_tip_x = surface(tip_z, open_angle)
+        travel = open_tip_x - surface(tip_z, angle) + self.SPRING_PRELOAD
+
+        def bottom(f):
+            x = -self.KEY_THICKNESS/2 + f * (open_tip_x + self.KEY_THICKNESS/2)
+            bend = f * f * (3 - f) / 2 if f > 0 else 0
+
+            return (x - (1 - deflection) * travel * bend - extra, exit_z + f * (tip_z - exit_z))
+
+        def thickness(f):
+            return max(self.SPRING_TIP_THICKNESS, self.SPRING_ROOT_THICKNESS * math.sqrt(1 - min(f, 1))) + 2 * extra
+
+        steps = [i / 12 for i in range(13)]
+        bottoms = [bottom(f) for f in steps]
+        tops = [(x + thickness(f), z) for f, (x, z) in zip(steps, bottoms)]
+
+        start = bottom((start_z - extra - exit_z) / (tip_z - exit_z))
+        radius = thickness(1) / 2
+
+        return (
             cq.Workplane('XZ')
-            .polyline([
-                (-self.SPRING_BASE_THICKNESS/2, 0),
-                (self.SPRING_BASE_THICKNESS/2, 0),
-                (self.SPRING_TIP_THICKNESS/2, self.SPRING_LENGTH),
-                (-self.SPRING_TIP_THICKNESS/2, self.SPRING_LENGTH)
-            ])
+            .moveTo(*start)
+            .lineTo(*bottoms[0])
+            .spline(bottoms[1:], includeCurrent=True)
+            .threePointArc((bottoms[-1][0] + radius, tip_z + radius), tops[-1])
+            .spline(tops[-2::-1], includeCurrent=True)
+            .lineTo(start[0] + thickness(0), start[1])
             .close()
-            .extrude(self.KEY_WIDTH)
-            .translate((0, self.KEY_WIDTH/2, 0))
-            .rotate((0, 0, 0), (0, -1, 0), self.SPRING_ANGLE_DEGREES)
-            .translate((0, 0, -self.SPRING_DISTANCE_FROM_PIVOT))
+            .extrude(self.SPRING_WIDTH/2 + extra, both=True)
         )
 
-        shaft = (
+    def key_blank(self, bottom):
+        return (
             cq.importers.importDXF(self.KEY_PROFILE_FILE)
             .wires()
             .toPending()
             .mirrorY()
-            .extrude(self.KEY_THICKNESS)
-            .translate((0, self.KEY_LENGTH/2, -self.KEY_THICKNESS/2))
+            .extrude(self.KEY_THICKNESS/2 - bottom)
+            .translate((0, self.KEY_LENGTH/2, bottom))
             .rotate((0, 0, 0), (0, 0, 1), 90)
             .rotate((0, 0, 0), (0, 1, 0), 90)
+        )
+
+    def key_stop(self, lever_end):
+        angle = math.radians(self.KEY_ANGLE_DEGREES - self.KEY_TRAVEL_DEGREES)
+
+        center = lever_end + self.KEY_STOP_DIAMETER/2 + self.KEY_STOP_MARGIN
+        contact = center - self.KEY_STOP_DIAMETER/2
+        bottom = (self.outer_radius - self.key_pivot_radius + contact * math.sin(angle)) / math.cos(angle)
+
+        return (
+            cq.Workplane('YZ')
+            .circle(self.KEY_STOP_DIAMETER/2)
+            .extrude(-self.KEY_THICKNESS/2 - bottom + 1)
+            .translate((bottom, 0, center))
+        )
+
+    def key(self):
+        shaft = self.key_blank(-self.KEY_THICKNESS/2)
+
+        lever_end = shaft.val().BoundingBox().zmin
+        slot_end = lever_end + self.SPRING_SLOT_END_MARGIN
+
+        spring = self.spring_profile(slot_end, 0, 0)
+
+        slot = (
+            self.spring_profile(slot_end, self.SPRING_SLOT_CLEARANCE/2, 0)
+            .union(self.spring_profile(slot_end, self.SPRING_SLOT_CLEARANCE/2, 1))
+        )
+
+        shaft = (
+            shaft
+            .union(self.key_stop(lever_end))
             .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.key_pivot_hole_radius))
-            .cut(spring)
+            .cut(slot)
         )
 
         pad_key_slot = cq.Workplane('YZ').box(self.KEY_WIDTH, self.KEY_LENGTH + self.PAD_KEY_SLOT_CLEARANCE, self.KEY_THICKNESS).val().moved(self.key_pivot)
