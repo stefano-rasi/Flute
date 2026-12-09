@@ -8,9 +8,12 @@ starting from the current one, so the resonance never leaves the search
 window around the target note.
 
 balance() then trades a few cents on each note for evenly spaced holes:
-it moves the holes and changes the bore side diameter of each finger hole
-until the spacings within the hands are as equal as they can be with every
-note within BALANCE_CENTS.
+it moves the holes, the cork and changes the bore side diameter of each
+finger hole until the spacings within the hands are as equal as they can be
+with every note of the scale within BALANCE_CENTS. It also keeps the
+chromatic and second octave notes in EXTRA_NOTES within EXTRA_CENTS, each on
+the fingering the model plays best at the start; going further costs
+EXCESS_WEIGHT per square cent instead of being forbidden.
 """
 
 import math
@@ -20,6 +23,7 @@ import sys
 from scipy.optimize import minimize
 
 import acoustics
+import fingerings
 
 TARGETS = [
     ('xxx xxx', False, 'D4'),
@@ -49,7 +53,16 @@ BALANCE_STEP = 0.02
 BALANCE_ITERATIONS = 100
 BALANCE_SEARCH_CENTS = 200
 BALANCE_SEARCH_STEP_CENTS = 5
+REFINE_CENTS = 1
 DIAMETER_WEIGHT = 1
+EXTRA_CENTS = 15
+CORK_DISTANCES = range(18, 23)
+
+# F4 stays out: no single hole fingering plays it in tune
+EXTRA_NOTES = [
+    'G#4', 'A#4', 'C5',
+    'D5', 'D#5', 'E5', 'F5', 'F#5', 'G5', 'G#5', 'A5', 'A#5', 'B5', 'C6', 'C#6',
+]
 
 
 def frequency_of(name):
@@ -228,15 +241,24 @@ def tune(model):
 
 def quick_cents(model, fingering, key_open, target):
     """Like cents(), on a coarser grid in cents, fast enough for the optimizer."""
-    holes = open_holes(fingering, key_open)
+    return quick_cents_holes(model, open_holes(fingering, key_open), target)
+
+
+def quick_cents_holes(model, holes, target):
     steps = BALANCE_SEARCH_CENTS // BALANCE_SEARCH_STEP_CENTS
     offsets = [i * BALANCE_SEARCH_STEP_CENTS for i in range(-steps, steps + 1)]
     magnitudes = model.log_magnitudes([target * 2 ** (c / 1200) for c in offsets], holes)
 
     best = min(range(1, len(offsets) - 1), key=lambda i: magnitudes[i])
     a, b, c = magnitudes[best - 1:best + 2]
+    rough = offsets[best] + 0.5 * (a - c) / (a - 2*b + c) * BALANCE_SEARCH_STEP_CENTS
 
-    return offsets[best] + 0.5 * (a - c) / (a - 2*b + c) * BALANCE_SEARCH_STEP_CENTS
+    # A parabola over the coarse grid is off by a fraction of a cent, and the
+    # error jumps when the grid point changes, which upsets the optimizer's
+    # gradients: a second parabola over REFINE_CENTS around it is smooth
+    a, b, c = model.log_magnitudes([target * 2 ** ((rough + d) / 1200) for d in (-REFINE_CENTS, 0, REFINE_CENTS)], holes)
+
+    return rough + 0.5 * (a - c) / (a - 2*b + c) * REFINE_CENTS
 
 
 def balance(model):
@@ -256,8 +278,17 @@ def balance(model):
     key_radius = model.holes[-1][1]
 
     within_hands = [index for index in range(fingers - 1) if index != split - 1]
+
+    # Each extra note keeps the fingering the model plays best at the start
+    spectra = fingerings.spectra(model)
+    usual = dict((name, chart[0]) for name, chart in fingerings.CHART)
+    extras = []
+    for name in EXTRA_NOTES:
+        fingering = fingerings.best(spectra, name, usual[name]) or usual[name]
+        extras.append((name, fingering, fingerings.open_holes(fingering), frequency_of(name)))
     targets = [(fingering, key_open, frequency_of(name)) for fingering, key_open, name in TARGETS]
 
+    # x is the length, the hole positions and the finger hole diameters
     def unpack(x):
         return x[0], list(x[1:1 + holes]), list(x[1 + holes:])
 
@@ -282,7 +313,12 @@ def balance(model):
     def tuning_margins(x):
         apply(x)
         errors = [quick_cents(model, *target) for target in targets]
-        return [BALANCE_CENTS - error for error in errors] + [BALANCE_CENTS + error for error in errors]
+        extra = [quick_cents_holes(model, holes, target) for _, _, holes, target in extras]
+
+        return (
+            [BALANCE_CENTS - error for error in errors] + [BALANCE_CENTS + error for error in errors]
+            + [EXTRA_CENTS - error for error in extra] + [EXTRA_CENTS + error for error in extra]
+        )
 
     def spacing_margins(x):
         gaps = spacings(x)
@@ -309,10 +345,15 @@ def balance(model):
     apply(result.x)
     length, positions, diameters = unpack(result.x)
 
+    model.balance_cost = result.fun
+    model.balance_message = result.message
+    model.extra_cents = [(name, fingering, quick_cents_holes(model, holes, target)) for name, fingering, holes, target in extras]
+
     return length, positions, diameters + [key_radius * 2000]
 
 
 def report(model, length, positions, diameters):
+    print(f'CORK_DISTANCE = {model.cork:g}')
     print(f'LENGTH_BELOW_BLOW_HOLE = {length:.1f}')
     print(f'TONE_HOLE_INNER_DIAMETERS = ({", ".join(f"{d:.1f}" for d in diameters)})')
     print(f'TONE_HOLE_POSITIONS = ({", ".join(f"{p:.1f}" for p in positions)})')
@@ -326,14 +367,27 @@ def report(model, length, positions, diameters):
 
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else acoustics.FLUTE_PATH
-    model = acoustics.Model(acoustics.load_flute(path))
 
-    print('In tune:')
-    report(model, *tune(model))
+    # The cork moves every note at once, so each distance gets its own tuning and balance
+    best = None
+    for cork in CORK_DISTANCES:
+        model = acoustics.Model(acoustics.load_flute(path))
+        model.cork = cork
+        result = balance(model) if tune(model) else None
+        worst = max(abs(cents) for _, _, cents in model.extra_cents)
+        print(f'Cork {cork:2} mm: cost {model.balance_cost:8.1f}, worst extra note {worst:+5.1f} cents ({model.balance_message})')
 
+        if best is None or model.balance_cost < best[0].balance_cost:
+            best = model, result
+
+    model, result = best
     print()
     print(f'Balanced within {BALANCE_CENTS} cents:')
-    report(model, *balance(model))
+    report(model, *result)
+    print()
+
+    for name, fingering, cents in model.extra_cents:
+        print(f'{fingerings.display(fingering):<12}{name:<5}{cents:+.1f} cents')
 
 
 if __name__ == '__main__':
