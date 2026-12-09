@@ -19,7 +19,7 @@ class BaroqueFlute:
 
     WALL_THICKNESS = 1.5
 
-    CORK_DISTANCE = 21
+    CORK_DISTANCE = 23
     CORK_THICKNESS = 2
 
     JOINT_LENGTH = 20
@@ -31,6 +31,7 @@ class BaroqueFlute:
     SPLIT_HOLE = 5
     SPLIT_BRIDGE_WIDTH = 1
     SPLIT_BRIDGE_DEPTH = 1
+    SPLIT_BRIDGE_OFFSET = 0.3
 
     KEY_WIDTH = 5
     KEY_LENGTH = 40
@@ -58,15 +59,15 @@ class BaroqueFlute:
     PAD_KEY_SLOT_CLEARANCE = 1
 
     LENGTH_ABOVE_BLOW_HOLE = 70
-    LENGTH_BELOW_BLOW_HOLE = 508.1
+    LENGTH_BELOW_BLOW_HOLE = 519.4
 
     BLOW_HOLE_DIAMETER = 8
     BLOW_HOLE_RING_WIDTH = 25
-    BLOW_HOLE_CHIMNEY_HEIGHT = 4.5
+    BLOW_HOLE_CHIMNEY_HEIGHT = 3
 
     TONE_HOLE_DIAMETER = 6
-    TONE_HOLE_POSITIONS = (211.4, 248.9, 291.2, 336.9, 360.3, 409.8, 446.1)
-    TONE_HOLE_INNER_DIAMETERS = (8.0, 8.0, 8.0, 6.0, 8.0, 6.0, 6.0)
+    TONE_HOLE_POSITIONS = (221.3, 256.6, 292.0, 336.0, 371.1, 406.4, 453.7)
+    TONE_HOLE_INNER_DIAMETERS = (8.0, 8.0, 5.8, 3.5, 8.0, 3.7, 6.0)
 
     HEAD_JOINT_FROM_BLOW_HOLE = 130
 
@@ -161,12 +162,15 @@ class BaroqueFlute:
         return self.pipe(self.blow_hole_top, self.inner_radius, self.BLOW_HOLE_RING_WIDTH).translate((0, 0, self.z(0) - self.BLOW_HOLE_RING_WIDTH/2))
 
     def split_hole(self, hole, outer_diameter, z):
-        """Leave a bridge along the tube across the top of the hole, so one finger can cover half of it."""
+        """Leave a bridge along the tube across the top of the hole, so one finger can cover half of it.
+
+        The bridge sits SPLIT_BRIDGE_OFFSET off the middle: the smaller half is the one left open for F4.
+        """
         hole = hole.val() if hasattr(hole, 'val') else hole
 
         bridge = cq.Solid.makeBox(
             self.SPLIT_BRIDGE_DEPTH + 1, self.SPLIT_BRIDGE_WIDTH, outer_diameter + 2,
-            cq.Vector(self.outer_radius - self.SPLIT_BRIDGE_DEPTH, -self.SPLIT_BRIDGE_WIDTH/2, z - outer_diameter/2 - 1)
+            cq.Vector(self.outer_radius - self.SPLIT_BRIDGE_DEPTH, self.SPLIT_BRIDGE_OFFSET - self.SPLIT_BRIDGE_WIDTH/2, z - outer_diameter/2 - 1)
         )
 
         return hole.cut(bridge)

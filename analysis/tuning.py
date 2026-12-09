@@ -17,6 +17,7 @@ EXCESS_WEIGHT per square cent instead of being forbidden.
 """
 
 import functools
+import itertools
 import math
 import multiprocessing
 import os
@@ -41,25 +42,26 @@ TARGETS = [
 PASSES = 4
 SEARCH_STEP = 1
 FINGER_SPACING = (25, 45)
-SOCKET_MARGIN = 2
+SOCKET_MARGIN = 8
 POSITION_STEP = 5
 DIAMETER_STEP = 0.5
 TOLERANCE_CENTS = 0.1
 MAX_HOLE_DIAMETER = 8
 MIN_HOLE_SPACING = 12
-MIN_HOLE_DIAMETER = 6
+MIN_HOLE_DIAMETER = 3
 SECANT_ITERATIONS = 8
 HAND_SPACING_MAX = 55
-BALANCE_CENTS = 5
+BALANCE_CENTS = 8
 BALANCE_STEP = 0.02
 BALANCE_ITERATIONS = 100
 BALANCE_SEARCH_CENTS = 200
 BALANCE_SEARCH_STEP_CENTS = 5
 REFINE_CENTS = 1
 DIAMETER_WEIGHT = 1
-EXTRA_CENTS = 15
+EXTRA_CENTS = 20
 CORK_DISTANCES = range(18, 29)
 FEASIBLE_CENTS = 0.5
+RIGHT_HAND_SPREAD = 4
 
 EXTRA_NOTES = [
     'F4', 'G#4', 'A#4', 'C5',
@@ -277,6 +279,7 @@ def balance(model):
     fingers = holes - 1
     split = flute.BODY_SPLIT_AFTER_HOLE
     outer_radii = [radius for _, _, radius in model.holes]
+    tapered = hasattr(flute, 'TONE_HOLE_INNER_DIAMETERS')
     key_radius = model.holes[-1][1]
 
     within_hands = [index for index in range(fingers - 1) if index != split - 1]
@@ -299,7 +302,7 @@ def balance(model):
         length, positions, diameters = unpack(x)
         model.length = length
         model.holes = [
-            (position, diameter / 2000, outer)
+            (position, diameter / 2000, outer if tapered else diameter / 2000)
             for position, diameter, outer in zip(positions, diameters + [key_radius * 2000], outer_radii)
         ]
 
@@ -330,6 +333,10 @@ def balance(model):
         for index in range(fingers - 1):
             low, high = spacing_limits(flute, index)
             margins += [gaps[index] - low, high - gaps[index]]
+
+        # The right hand spacings may differ by at most RIGHT_HAND_SPREAD
+        right = gaps[flute.BODY_SPLIT_AFTER_HOLE:fingers - 1]
+        margins += [RIGHT_HAND_SPREAD - abs(a - b) for a, b in itertools.combinations(right, 2)]
 
         _, positions, _ = unpack(x)
         margins.append(foot_limit(flute, positions[-1], key_radius * 2000) - positions[-2])
@@ -420,7 +427,11 @@ def main():
     model = acoustics.Model(acoustics.load_flute(path))
     model.cork = cork
     model.length = length
-    model.holes = [(position, diameter / 2000, outer) for (_, _, outer), position, diameter in zip(model.holes, positions, diameters)]
+    tapered = hasattr(model.flute, 'TONE_HOLE_INNER_DIAMETERS')
+    model.holes = [
+        (position, diameter / 2000, outer if tapered else diameter / 2000)
+        for (_, _, outer), position, diameter in zip(model.holes, positions, diameters)
+    ]
 
     print()
     print(f'Balanced within {BALANCE_CENTS} cents:')

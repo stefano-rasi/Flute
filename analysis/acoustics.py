@@ -102,6 +102,11 @@ def inner_correction(hole_radius, bore_radius):
     return hole_radius * (0.822 - 0.095*d - 1.566*d**2 + 2.138*d**3 - 1.640*d**4 + 0.502*d**5)
 
 
+def segment_area(radius, distance):
+    """Area of the part of a circle beyond a chord at distance from the centre."""
+    return radius**2 * math.acos(distance / radius) - distance * math.sqrt(radius**2 - distance**2)
+
+
 def tone_hole(load, frequency, bore_radius, hole_radius, outer_radius, chimney, is_open, collar=0, top_radius=None):
     """Tone hole of hole_radius at the bore and outer_radius outside, wider or narrower.
 
@@ -209,9 +214,15 @@ class Model:
             # The bridge of the split hole takes a strip out of its top, and
             # half covering it leaves one of the two halves open
             if index + 1 == getattr(self.flute, 'SPLIT_HOLE', None):
-                area = math.pi * outer_radius**2 - 2 * outer_radius * self.flute.SPLIT_BRIDGE_WIDTH / 1000
-                share = 0.5 if open_holes[index] == HALF_OPEN else 1
-                top_radius = math.sqrt(area * share / math.pi)
+                offset = getattr(self.flute, 'SPLIT_BRIDGE_OFFSET', 0) / 1000
+                half_width = self.flute.SPLIT_BRIDGE_WIDTH / 2000
+
+                if open_holes[index] == HALF_OPEN:
+                    area = segment_area(outer_radius, offset + half_width)
+                else:
+                    area = math.pi * outer_radius**2 - segment_area(outer_radius, offset - half_width) + segment_area(outer_radius, offset + half_width)
+
+                top_radius = math.sqrt(area / math.pi)
                 collar = max(collar, self.flute.SPLIT_BRIDGE_DEPTH / 1000)
 
             load = tone_hole(load, frequency, self.bore_radius(hole_position), hole_radius, outer_radius, chimney, bool(open_holes[index]), collar, top_radius)
