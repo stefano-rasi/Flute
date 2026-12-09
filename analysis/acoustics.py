@@ -147,8 +147,10 @@ class Model:
         # Holes are (position, radius at the bore, radius outside)
         count = len(flute.TONE_HOLE_POSITIONS)
         inner = getattr(flute, 'TONE_HOLE_INNER_DIAMETERS', None) or getattr(flute, 'TONE_HOLE_DIAMETERS', None) or [flute.TONE_HOLE_DIAMETER] * count
-        keyed = getattr(flute, 'KEYED_HOLE_DIAMETER', flute.TONE_HOLE_DIAMETER)
-        outer = [flute.TONE_HOLE_DIAMETER] * (count - 1) + [keyed] if hasattr(flute, 'TONE_HOLE_INNER_DIAMETERS') else inner
+        outer = inner
+
+        if hasattr(flute, 'TONE_HOLE_INNER_DIAMETERS'):
+            outer = [flute.TONE_HOLE_DIAMETER] * (count - 1) + [getattr(flute, 'KEYED_HOLE_DIAMETER', flute.TONE_HOLE_DIAMETER)]
 
         self.holes = [(position, a / 2000, b / 2000) for position, a, b in zip(flute.TONE_HOLE_POSITIONS, inner, outer)]
 

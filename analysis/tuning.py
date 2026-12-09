@@ -46,9 +46,9 @@ SOCKET_MARGIN = 8
 POSITION_STEP = 5
 DIAMETER_STEP = 0.5
 TOLERANCE_CENTS = 0.1
-MAX_HOLE_DIAMETER = 8
+MAX_HOLE_DIAMETER = 7
 MIN_HOLE_SPACING = 12
-MIN_HOLE_DIAMETER = 3
+MIN_HOLE_DIAMETER = 5
 SECANT_ITERATIONS = 8
 HAND_SPACING_MAX = 55
 BALANCE_CENTS = 8
@@ -366,7 +366,8 @@ def balance(model):
 def report(model, length, positions, diameters):
     print(f'CORK_DISTANCE = {model.cork:g}')
     print(f'LENGTH_BELOW_BLOW_HOLE = {length:.1f}')
-    print(f'TONE_HOLE_INNER_DIAMETERS = ({", ".join(f"{d:.1f}" for d in diameters)})')
+    name = 'TONE_HOLE_INNER_DIAMETERS' if hasattr(model.flute, 'TONE_HOLE_INNER_DIAMETERS') else 'TONE_HOLE_DIAMETERS'
+    print(f'{name} = ({", ".join(f"{d:.1f}" for d in diameters)})')
     print(f'TONE_HOLE_POSITIONS = ({", ".join(f"{p:.1f}" for p in positions)})')
     print(f'Spacings: {", ".join(f"{b - a:.1f}" for a, b in zip(positions, positions[1:]))}')
     print(f'Foot sleeve clearance: {sleeve_top(model.flute, positions[-1], diameters[-1]) - positions[-2] - 1000 * model.holes[-2][2]:.1f}')
