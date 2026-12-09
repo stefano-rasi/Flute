@@ -56,6 +56,7 @@ class BaroqueFlute:
     LENGTH_BELOW_BLOW_HOLE = 520
 
     BLOW_HOLE_DIAMETER = 8
+    BLOW_HOLE_RING_WIDTH = 25
     BLOW_HOLE_CHIMNEY_HEIGHT = 4.5
 
     HEAD_JOINT_FROM_BLOW_HOLE = 130
@@ -122,7 +123,7 @@ class BaroqueFlute:
         return cq.Workplane('YZ').circle(diameter/2).extrude(top or self.outer_radius).translate((0, 0, z))
 
     def blow_hole_ring(self):
-        return self.pipe(self.blow_hole_top, self.inner_radius, self.JOINT_LENGTH).translate((0, 0, self.z(0) - self.JOINT_LENGTH/2))
+        return self.pipe(self.blow_hole_top, self.inner_radius, self.BLOW_HOLE_RING_WIDTH).translate((0, 0, self.z(0) - self.BLOW_HOLE_RING_WIDTH/2))
 
     @cached_property
     def tube(self):
