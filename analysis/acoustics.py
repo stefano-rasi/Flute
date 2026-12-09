@@ -99,12 +99,14 @@ def inner_correction(hole_radius, bore_radius):
     return hole_radius * (0.822 - 0.095*d - 1.566*d**2 + 2.138*d**3 - 1.640*d**4 + 0.502*d**5)
 
 
-def tone_hole(load, frequency, bore_radius, hole_radius, outer_radius, chimney, is_open):
+def tone_hole(load, frequency, bore_radius, hole_radius, outer_radius, chimney, is_open, collar=0):
     """Tone hole of hole_radius at the bore and outer_radius outside, wider or narrower.
 
-    A conical chimney has the inertance of a cylinder of hole_radius
-    shortened by the ratio of the radii, and the volume of a cylinder of
-    hole_radius lengthened by the mean ratio of the areas.
+    The chimney is a cone from the bore up to a straight collar of
+    outer_radius at the top. A cone has the inertance of a cylinder of
+    hole_radius shortened by the ratio of the radii, and the volume of a
+    cylinder of hole_radius lengthened by the mean ratio of the areas; the
+    collar counts with the square of the ratio.
     """
     k = wavenumber(frequency, hole_radius)
     zh = impedance(hole_radius)
@@ -113,10 +115,10 @@ def tone_hole(load, frequency, bore_radius, hole_radius, outer_radius, chimney, 
     ratio = hole_radius / outer_radius
 
     if is_open:
-        length = chimney * ratio + inner + HOLE_RADIATION_FACTOR * outer_radius * ratio**2
+        length = (chimney - collar) * ratio + collar * ratio**2 + inner + HOLE_RADIATION_FACTOR * outer_radius * ratio**2
         shunt = 1j * zh * np.tan(k * length) + zh * (np.real(k) * hole_radius)**2 / 4
     else:
-        volume = chimney * (1 + 1/ratio + 1/ratio**2) / 3
+        volume = (chimney - collar) * (1 + 1/ratio + 1/ratio**2) / 3 + collar / ratio**2
         shunt = -1j * zh / np.tan(k * volume) + 1j * zh * k * inner
 
     series = 1j * zh * k * -0.28 * hole_radius * (hole_radius / bore_radius)**2
@@ -195,7 +197,8 @@ class Model:
                 if not open_holes[index]:
                     chimney = max(chimney - self.flute.PAD_PLUG_LENGTH / 1000, 1e-4)
 
-            load = tone_hole(load, frequency, self.bore_radius(hole_position), hole_radius, outer_radius, chimney, open_holes[index])
+            collar = getattr(self.flute, 'hole_collar', lambda diameter: 0)(outer_radius * 2000) / 1000
+            load = tone_hole(load, frequency, self.bore_radius(hole_position), hole_radius, outer_radius, chimney, open_holes[index], collar)
 
         return self.bore(load, frequency, 0, position)
 
