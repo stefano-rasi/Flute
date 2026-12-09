@@ -26,8 +26,6 @@ class BaroqueFlute:
 
     FOOT_JOINT_MARGIN = 5
 
-    BLOW_HOLE_DIAMETER = 8
-
     KEY_WIDTH = 5
     KEY_LENGTH = 40
     KEY_THICKNESS = 4
@@ -56,6 +54,9 @@ class BaroqueFlute:
 
     LENGTH_ABOVE_BLOW_HOLE = 70
     LENGTH_BELOW_BLOW_HOLE = 520
+
+    BLOW_HOLE_DIAMETER = 8
+    BLOW_HOLE_CHIMNEY_HEIGHT = 4.5
 
     HEAD_JOINT_FROM_BLOW_HOLE = 130
 
@@ -88,6 +89,8 @@ class BaroqueFlute:
 
         self.tone_hole_radius = self.TONE_HOLE_DIAMETER/2
 
+        self.blow_hole_top = self.inner_radius + self.BLOW_HOLE_CHIMNEY_HEIGHT
+
         self.socket_radius = self.outer_radius + self.JOINT_CLEARANCE
         self.socket_outer_radius = self.outer_radius + self.JOINT_THICKNESS
 
@@ -115,14 +118,17 @@ class BaroqueFlute:
     def pipe(self, outer_radius, inner_radius, height):
         return cq.Workplane('XY').circle(outer_radius).circle(inner_radius).extrude(height)
 
-    def hole(self, diameter, z):
-        return cq.Workplane('YZ').circle(diameter/2).extrude(self.outer_radius).translate((0, 0, z))
+    def hole(self, diameter, z, top=None):
+        return cq.Workplane('YZ').circle(diameter/2).extrude(top or self.outer_radius).translate((0, 0, z))
+
+    def blow_hole_ring(self):
+        return self.pipe(self.blow_hole_top, self.inner_radius, self.JOINT_LENGTH).translate((0, 0, self.z(0) - self.JOINT_LENGTH/2))
 
     @cached_property
     def tube(self):
         tube = self.pipe(self.outer_radius, self.inner_radius, self.length)
 
-        tube = tube.cut(self.hole(self.BLOW_HOLE_DIAMETER, self.z(0)))
+        tube = tube.union(self.blow_hole_ring()).cut(self.hole(self.BLOW_HOLE_DIAMETER, self.z(0), self.blow_hole_top))
 
         cork_top = self.z(0) - self.CORK_DISTANCE
 
