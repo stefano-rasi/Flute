@@ -5,9 +5,21 @@ From the chart by Clive Catterall published on woodenflute.com
 holes 1 to 6 from the blow hole down: a digit is a closed hole, '-' an open
 one, and a trailing 'k' means the D# key is pressed open. The first fingering
 of each note is the usual one, the others are alternatives.
+
+best() looks through every combination of holes and key for the one the
+acoustic model plays closest to the note, among those that speak well
+enough, preferring the ones that move fewer fingers from the usual fingering.
 """
 
+import itertools
+import math
+
+import acoustics
+
 SOURCE = 'https://woodenflute.com/playing/fingerchart_baroque'
+
+MIN_DEPTH = 2.5
+CHANGE_PENALTY_CENTS = 5
 
 CHART = [
     ('D4', ['123456']),
@@ -55,3 +67,41 @@ def display(fingering):
     holes = ''.join('o' if c == '-' else 'x' for c in fingering[:6])
 
     return f'{holes[:3]} {holes[3:]}' + (' k' if fingering.endswith('k') else '')
+
+
+ALL = [
+    ''.join(str(index + 1) if closed else '-' for index, closed in enumerate(holes)) + ('k' if key else '')
+    for *holes, key in itertools.product([True, False], repeat=7)
+]
+
+
+def changes(fingering, other):
+    """Number of fingers that move from one fingering to the other."""
+    return sum(a != b for a, b in zip(open_holes(fingering), open_holes(other)))
+
+
+def spectra(model):
+    """Impedance minima of every fingering."""
+    return {fingering: model.minima(open_holes(fingering)) for fingering in ALL}
+
+
+def rate(minima, name):
+    """Cents from the note and depth of the resonance that plays it, or None."""
+    target = acoustics.note_frequency(name)
+    found = acoustics.nearest(minima, target)
+
+    return found and (1200 * math.log2(found[0] / target), found[1])
+
+
+def best(spectra, name, usual):
+    """The fingering that plays the note best, or None if none speaks well enough."""
+    def score(fingering):
+        cents, _ = rate(spectra[fingering], name)
+        return abs(cents) + CHANGE_PENALTY_CENTS * changes(fingering, usual)
+
+    candidates = [
+        fingering for fingering in ALL
+        if (rated := rate(spectra[fingering], name)) and rated[1] >= MIN_DEPTH
+    ]
+
+    return min(candidates, key=score, default=None)

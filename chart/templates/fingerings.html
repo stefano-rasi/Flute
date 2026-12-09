@@ -39,8 +39,10 @@
 
   td { padding: 2px 6px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
 
-  tr.first td { border-top: 1px solid var(--rule); }
-  tr.alternative td.note { color: var(--muted); font-weight: 400; }
+  tr.usual td { border-top: 1px solid var(--rule); }
+  tr.alternative td.note, tr.model td.note { color: var(--muted); font-weight: 400; }
+  tr.model { background: #f4f6fa; }
+  .star { color: var(--ink); }
 
   td.note { font-weight: 600; width: 40px; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; width: 60px; }
@@ -94,8 +96,8 @@
     </thead>
     <tbody>
       {% for row in rows %}
-      <tr class="{{ 'alternative' if row.alternative else 'first' }}">
-        <td class="note">{{ row.note }}</td>
+      <tr class="{{ row.kind }}">
+        <td class="note">{{ row.note }}{% if row.best %} <span class="star">★</span>{% endif %}</td>
         <td>
           <svg class="fingering" width="128" height="16" viewBox="0 0 128 16">
             {% for closed in row.holes %}
@@ -127,8 +129,9 @@
     <span class="close">within {{ close }}</span>,
     <span class="off">further</span>.
     Response is the depth of the impedance minimum: longer bars speak more easily.
-    Alternatives are in grey.
-    Fingerings from <a href="{{ source }}">woodenflute.com</a>.
+    Alternatives are in grey; shaded rows are fingerings the model found, and ★ marks the one it plays best,
+    counting each finger moved away from the usual fingering as {{ penalty }} cents out of tune.
+    Usual fingerings from <a href="{{ source }}">woodenflute.com</a>.
   </p>
 </body>
 </html>

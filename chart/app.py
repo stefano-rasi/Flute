@@ -1,19 +1,20 @@
 """Serve a printable fingering chart with the pitch the model predicts.
 
 Run with `python chart/app.py [path/to/flute.py]` and open http://localhost:5000.
-The chart is computed again whenever flute.py changes.
+The chart is computed again whenever flute.py changes, which takes about
+half a minute because every fingering is searched for the best one.
 """
 
-import math
 import os
 import sys
 from pathlib import Path
 
 from flask import Flask, render_template
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'analysis'))
 
-from analysis import acoustics, fingerings
+import acoustics
+import fingerings
 
 PORT = 5000
 
@@ -51,26 +52,29 @@ def chart():
     flute = acoustics.load_flute(flute_path)
     model = acoustics.Model(flute)
 
+    spectra = fingerings.spectra(model)
+
     rows = []
     for name, options in fingerings.CHART:
-        target = acoustics.note_frequency(name)
+        best = fingerings.best(spectra, name, options[0])
+        listed = options + [best] if best and best not in options else options
 
-        for index, fingering in enumerate(options):
+        for index, fingering in enumerate(listed):
             row = {
                 'note': name,
-                'alternative': index > 0,
+                'kind': 'usual' if index == 0 else 'alternative' if fingering in options else 'model',
+                'best': fingering == best,
                 'holes': [c != '-' for c in fingering[:6]],
                 'key': fingering.endswith('k'),
                 'text': fingerings.display(fingering),
             }
 
-            played = model.played(fingerings.open_holes(fingering), target)
-            if played:
-                frequency, depth = played
-                cents = 1200 * math.log2(frequency / target)
+            rated = fingerings.rate(spectra[fingering], name)
+            if rated:
+                cents, depth = rated
 
                 row.update(
-                    frequency=frequency,
+                    frequency=acoustics.note_frequency(name) * 2 ** (cents / 1200),
                     cents=cents,
                     depth=depth,
                     tuning=tuning_class(cents),
@@ -98,6 +102,7 @@ def index():
         temperature=acoustics.TEMPERATURE,
         in_tune=IN_TUNE_CENTS,
         close=CLOSE_CENTS,
+        penalty=fingerings.CHANGE_PENALTY_CENTS,
     )
 
 

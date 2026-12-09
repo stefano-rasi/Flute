@@ -29,8 +29,11 @@ FREQUENCY_STEP = 1
 
 RESONANCES = 3
 
+SPECTRUM_LOW = 240
+SPECTRUM_HIGH = 2500
+SPECTRUM_STEP_CENTS = 4
+
 SEARCH_SEMITONES = 3
-SEARCH_STEP_CENTS = 2
 
 NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
@@ -211,41 +214,43 @@ class Model:
         return found
 
 
-    def played(self, open_holes, target):
-        """Resonance nearest the target frequency and its depth, or None.
+    def minima(self, open_holes):
+        """Every minimum of the input impedance with its depth.
 
         The depth is how far, in natural log of |Z|, the minimum sits below
         the lower of its two neighbouring maxima: deep minima speak easily,
-        shallow ones barely sound. The neighbours are searched up to twice
-        as far as the minimum itself.
+        shallow ones barely sound.
         """
-        steps = 2 * SEARCH_SEMITONES * 100 // SEARCH_STEP_CENTS
-        frequencies = [target * 2 ** (i * SEARCH_STEP_CENTS / 1200) for i in range(-steps, steps + 1)]
+        steps = int(1200 * math.log2(SPECTRUM_HIGH / SPECTRUM_LOW) / SPECTRUM_STEP_CENTS)
+        frequencies = [SPECTRUM_LOW * 2 ** (i * SPECTRUM_STEP_CENTS / 1200) for i in range(steps + 1)]
         magnitudes = [math.log(abs(self.input_impedance(f, open_holes))) for f in frequencies]
 
-        minima = [
-            i for i in range(1, len(frequencies) - 1)
-            if magnitudes[i] < magnitudes[i - 1] and magnitudes[i] < magnitudes[i + 1]
-            and abs(i - steps) * SEARCH_STEP_CENTS <= SEARCH_SEMITONES * 100
-        ]
-        if not minima:
-            return None
+        found = []
+        for i in range(1, steps):
+            a, b, c = magnitudes[i - 1:i + 2]
+            if not (b < a and b < c):
+                continue
 
-        best = min(minima, key=lambda i: abs(i - steps))
+            offset = 0.5 * (a - c) / (a - 2*b + c)
 
-        a, b, c = magnitudes[best - 1:best + 2]
-        offset = 0.5 * (a - c) / (a - 2*b + c)
-        frequency = target * 2 ** ((best - steps + offset) * SEARCH_STEP_CENTS / 1200)
+            left = i
+            while left > 0 and magnitudes[left - 1] >= magnitudes[left]:
+                left -= 1
 
-        left = best
-        while left > 0 and magnitudes[left - 1] >= magnitudes[left]:
-            left -= 1
+            right = i
+            while right < steps and magnitudes[right + 1] >= magnitudes[right]:
+                right += 1
 
-        right = best
-        while right < len(magnitudes) - 1 and magnitudes[right + 1] >= magnitudes[right]:
-            right += 1
+            found.append((frequencies[i] * 2 ** (offset * SPECTRUM_STEP_CENTS / 1200), min(magnitudes[left], magnitudes[right]) - b))
 
-        return frequency, min(magnitudes[left], magnitudes[right]) - b
+        return found
+
+
+def nearest(minima, target):
+    """The minimum closest to the target within SEARCH_SEMITONES, or None."""
+    close = [m for m in minima if abs(1200 * math.log2(m[0] / target)) <= SEARCH_SEMITONES * 100]
+
+    return min(close, key=lambda m: abs(math.log2(m[0] / target)), default=None)
 
 
 def note_frequency(name):
