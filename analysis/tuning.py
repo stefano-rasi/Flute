@@ -56,7 +56,8 @@ BALANCE_SEARCH_STEP_CENTS = 5
 REFINE_CENTS = 1
 DIAMETER_WEIGHT = 1
 EXTRA_CENTS = 15
-CORK_DISTANCES = range(18, 23)
+CORK_DISTANCES = range(18, 29)
+FEASIBLE_CENTS = 0.5
 
 # F4 stays out: no single hole fingering plays it in tune
 EXTRA_NOTES = [
@@ -346,6 +347,7 @@ def balance(model):
     length, positions, diameters = unpack(result.x)
 
     model.balance_cost = result.fun
+    model.balance_violation = -min(min(tuning_margins(result.x)), min(spacing_margins(result.x)), 0)
     model.balance_message = result.message
     model.extra_cents = [(name, fingering, quick_cents_holes(model, holes, target)) for name, fingering, holes, target in extras]
 
@@ -375,9 +377,11 @@ def main():
         model.cork = cork
         result = balance(model) if tune(model) else None
         worst = max(abs(cents) for _, _, cents in model.extra_cents)
-        print(f'Cork {cork:2} mm: cost {model.balance_cost:8.1f}, worst extra note {worst:+5.1f} cents ({model.balance_message})')
+        feasible = model.balance_violation <= FEASIBLE_CENTS
+        print(f'Cork {cork:2} mm: cost {model.balance_cost:8.1f}, worst extra note {worst:+5.1f} cents, violation {model.balance_violation:.1f}')
 
-        if best is None or model.balance_cost < best[0].balance_cost:
+        # SLSQP often stops at the edge of the constraints: keep only the corks that respect them
+        if feasible and (best is None or model.balance_cost < best[0].balance_cost):
             best = model, result
 
     model, result = best
