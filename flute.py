@@ -63,7 +63,8 @@ class BaroqueFlute:
     LENGTH_BELOW_BLOW_HOLE = 520
 
     SPRING_PRELOAD = 1
-    SPRING_WINDOW_MARGIN = 2
+    SPRING_POCKET_SKIN = 0.5
+    SPRING_POCKET_MARGIN = 2
     SPRING_WIRE_DIAMETER = 0.6
     SPRING_HOLE_CLEARANCE = 0.1
     SPRING_TIP_FROM_PIVOT = 6
@@ -97,6 +98,8 @@ class BaroqueFlute:
 
         self.socket_radius = self.outer_radius + self.JOINT_CLEARANCE
         self.socket_outer_radius = self.outer_radius + self.JOINT_THICKNESS
+
+        self.spring_pocket_radius = self.socket_radius + self.SPRING_POCKET_SKIN
 
         self.hinge_outer_radius = self.socket_outer_radius + self.HINGE_RADIAL_EXTENT
 
@@ -263,14 +266,14 @@ class BaroqueFlute:
 
         return lower_body
 
-    def spring_window(self):
+    def spring_pocket(self):
         bottom = self.foot_joint_z - self.JOINT_LENGTH/2
-        top = self.foot_joint_z - self.SPRING_TIP_FROM_PIVOT + self.SPRING_WINDOW_MARGIN
+        top = self.foot_joint_z - self.SPRING_TIP_FROM_PIVOT + self.SPRING_POCKET_MARGIN
 
         return (
             cq.Workplane('XY')
-            .box(self.hinge_outer_radius - self.outer_radius, self.KEY_WIDTH + self.HINGE_SLOT_CLEARANCE, top - bottom + 1, centered=(False, True, False))
-            .translate((self.outer_radius, 0, bottom - 1))
+            .box(self.hinge_outer_radius - self.spring_pocket_radius, self.KEY_WIDTH + self.HINGE_SLOT_CLEARANCE, top - bottom + 1, centered=(False, True, False))
+            .translate((self.spring_pocket_radius, 0, bottom - 1))
         )
 
     def foot(self):
@@ -281,7 +284,7 @@ class BaroqueFlute:
         )
 
         if self.key_action is KeyAction.SPRING:
-            foot = foot.cut(self.spring_window())
+            foot = foot.cut(self.spring_pocket())
         else:
             boss, pocket = self.magnet_seat()
             foot = foot.union(boss).cut(pocket)
@@ -291,7 +294,7 @@ class BaroqueFlute:
     def spring_wire(self, diameter, start_z):
         angle = math.radians(self.KEY_ANGLE_DEGREES)
 
-        surface = (self.outer_radius - self.key_pivot_radius - self.SPRING_TIP_FROM_PIVOT * math.sin(angle)) / math.cos(angle)
+        surface = (self.spring_pocket_radius - self.key_pivot_radius - self.SPRING_TIP_FROM_PIVOT * math.sin(angle)) / math.cos(angle)
 
         exit = cq.Vector(-self.KEY_THICKNESS/2, 0, -self.SPRING_EXIT_FROM_PIVOT)
         tip = cq.Vector(surface - self.SPRING_PRELOAD, 0, -self.SPRING_TIP_FROM_PIVOT)
