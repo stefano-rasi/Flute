@@ -95,17 +95,25 @@ def inner_correction(hole_radius, bore_radius):
     return hole_radius * (0.822 - 0.095*d - 1.566*d**2 + 2.138*d**3 - 1.640*d**4 + 0.502*d**5)
 
 
-def tone_hole(load, frequency, bore_radius, hole_radius, chimney, is_open):
+def tone_hole(load, frequency, bore_radius, hole_radius, outer_radius, chimney, is_open):
+    """Tone hole of hole_radius at the bore that may widen to outer_radius outside.
+
+    A conical chimney has the inertance of a cylinder of hole_radius
+    shortened by the ratio of the radii, and the volume of a cylinder of
+    hole_radius lengthened by the mean ratio of the areas.
+    """
     k = wavenumber(frequency, hole_radius)
     zh = impedance(hole_radius)
 
     inner = inner_correction(hole_radius, bore_radius)
+    ratio = hole_radius / outer_radius
 
     if is_open:
-        length = chimney + inner + HOLE_RADIATION_FACTOR * hole_radius
+        length = chimney * ratio + inner + HOLE_RADIATION_FACTOR * outer_radius * ratio**2
         shunt = 1j * zh * cmath.tan(k * length) + zh * (k.real * hole_radius)**2 / 4
     else:
-        shunt = -1j * zh / cmath.tan(k * chimney) + 1j * zh * k * inner
+        volume = chimney * (1 + 1/ratio + 1/ratio**2) / 3
+        shunt = -1j * zh / cmath.tan(k * volume) + 1j * zh * k * inner
 
     series = 1j * zh * k * -0.28 * hole_radius * (hole_radius / bore_radius)**2
 
@@ -119,11 +127,12 @@ class Model:
         bore_radius = getattr(flute, 'bore_radius', lambda position: flute.inner_radius)
         self.bore_radius = lambda position: bore_radius(position) / 1000
 
-        diameters = getattr(flute, 'TONE_HOLE_DIAMETERS', None) or flute.TONE_HOLE_DIAMETER
-        if not isinstance(diameters, (tuple, list)):
-            diameters = [diameters] * len(flute.TONE_HOLE_POSITIONS)
+        # Holes are (position, radius at the bore, radius outside)
+        count = len(flute.TONE_HOLE_POSITIONS)
+        inner = getattr(flute, 'TONE_HOLE_INNER_DIAMETERS', None) or getattr(flute, 'TONE_HOLE_DIAMETERS', None) or [flute.TONE_HOLE_DIAMETER] * count
+        outer = [flute.TONE_HOLE_DIAMETER] * count if hasattr(flute, 'TONE_HOLE_INNER_DIAMETERS') else inner
 
-        self.holes = [(position, diameter / 2000) for position, diameter in zip(flute.TONE_HOLE_POSITIONS, diameters)]
+        self.holes = [(position, a / 2000, b / 2000) for position, a, b in zip(flute.TONE_HOLE_POSITIONS, inner, outer)]
 
         self.length = flute.LENGTH_BELOW_BLOW_HOLE
         self.cork = flute.CORK_DISTANCE
@@ -151,7 +160,7 @@ class Model:
         keyed = len(self.holes) - 1
 
         for index in reversed(range(len(self.holes))):
-            hole_position, hole_radius = self.holes[index]
+            hole_position, hole_radius, outer_radius = self.holes[index]
 
             load = self.bore(load, frequency, hole_position, position)
             position = hole_position
@@ -165,7 +174,7 @@ class Model:
                 if not open_holes[index]:
                     chimney = max(chimney - self.flute.PAD_PLUG_LENGTH / 1000, 1e-4)
 
-            load = tone_hole(load, frequency, self.bore_radius(hole_position), hole_radius, chimney, open_holes[index])
+            load = tone_hole(load, frequency, self.bore_radius(hole_position), hole_radius, outer_radius, chimney, open_holes[index])
 
         return self.bore(load, frequency, 0, position)
 

@@ -1,4 +1,4 @@
-"""Find the body length and the tone hole positions that play a D major scale.
+"""Find the body length and the tone holes that play a D major scale.
 
 Run with `python analysis/tuning.py [path/to/flute.py]`. The model comes from
 acoustics.py; the length is tuned for the lowest note, then each hole from
@@ -6,11 +6,18 @@ the bottom up for the next note of the scale, and the whole loop repeats
 until the positions settle. Each position is found with the secant method
 starting from the current one, so the resonance never leaves the search
 window around the target note.
+
+balance() then trades a few cents on each note for evenly spaced holes:
+it moves the holes and changes the bore side diameter of each finger hole
+until the spacings within the hands are as equal as they can be with every
+note within BALANCE_CENTS.
 """
 
 import math
 import os
 import sys
+
+from scipy.optimize import minimize
 
 import acoustics
 
@@ -34,9 +41,15 @@ DIAMETER_STEP = 0.5
 TOLERANCE_CENTS = 0.1
 MAX_HOLE_DIAMETER = 7
 MIN_HOLE_SPACING = 12
-MIN_HOLE_DIAMETER = 6
+MIN_HOLE_DIAMETER = 4
 SECANT_ITERATIONS = 8
 HAND_SPACING_MAX = 55
+BALANCE_CENTS = 5
+BALANCE_STEP = 0.02
+BALANCE_ITERATIONS = 100
+BALANCE_SEARCH_CENTS = 200
+BALANCE_SEARCH_STEP_CENTS = 5
+DIAMETER_WEIGHT = 1
 
 
 def frequency_of(name):
@@ -135,12 +148,13 @@ def arrange(flute, reach, limit):
 
 def tune(model):
     flute = model.flute
-    positions = [position for position, _ in model.holes]
-    diameters = [radius * 2000 for _, radius in model.holes]
+    positions = [position for position, _, _ in model.holes]
+    diameters = [radius * 2000 for _, radius, _ in model.holes]
+    outer_radii = [radius for _, _, radius in model.holes]
     fingers = len(positions) - 1
 
     def apply():
-        model.holes = [(position, diameter / 2000) for position, diameter in zip(positions, diameters)]
+        model.holes = [(position, diameter / 2000, max(outer, diameter / 2000)) for position, diameter, outer in zip(positions, diameters, outer_radii)]
 
     def target(index):
         fingering, key_open, name = TARGETS[len(positions) - index]
@@ -209,21 +223,114 @@ def tune(model):
     return model.length, positions, diameters
 
 
-def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else acoustics.FLUTE_PATH
-    model = acoustics.Model(acoustics.load_flute(path))
+def quick_cents(model, fingering, key_open, target):
+    """Like cents(), on a coarser grid in cents, fast enough for the optimizer."""
+    holes = open_holes(fingering, key_open)
+    steps = BALANCE_SEARCH_CENTS // BALANCE_SEARCH_STEP_CENTS
+    offsets = [i * BALANCE_SEARCH_STEP_CENTS for i in range(-steps, steps + 1)]
+    magnitudes = [math.log(abs(model.input_impedance(target * 2 ** (c / 1200), holes))) for c in offsets]
 
-    length, positions, diameters = tune(model)
+    best = min(range(1, len(offsets) - 1), key=lambda i: magnitudes[i])
+    a, b, c = magnitudes[best - 1:best + 2]
 
+    return offsets[best] + 0.5 * (a - c) / (a - 2*b + c) * BALANCE_SEARCH_STEP_CENTS
+
+
+def balance(model):
+    """Even out the finger hole spacings, keeping every note within BALANCE_CENTS.
+
+    The variables are the body length, the positions of all holes and the
+    bore side diameters of the finger holes; the keyed hole keeps its size.
+    The cost is the spread of the spacings within the hands around their
+    mean, minus DIAMETER_WEIGHT for each mm of diameter, so the holes stay
+    as large as the spacing allows.
+    """
+    flute = model.flute
+    holes = len(model.holes)
+    fingers = holes - 1
+    split = flute.BODY_SPLIT_AFTER_HOLE
+    outer_radii = [radius for _, _, radius in model.holes]
+    key_radius = model.holes[-1][1]
+
+    within_hands = [index for index in range(fingers - 1) if index != split - 1]
+    targets = [(fingering, key_open, frequency_of(name)) for fingering, key_open, name in TARGETS]
+
+    def unpack(x):
+        return x[0], list(x[1:1 + holes]), list(x[1 + holes:])
+
+    def apply(x):
+        length, positions, diameters = unpack(x)
+        model.length = length
+        model.holes = [
+            (position, diameter / 2000, outer)
+            for position, diameter, outer in zip(positions, diameters + [key_radius * 2000], outer_radii)
+        ]
+
+    def spacings(x):
+        _, positions, _ = unpack(x)
+        return [b - a for a, b in zip(positions, positions[1:])]
+
+    def cost(x):
+        gaps = [spacings(x)[index] for index in within_hands]
+        mean = sum(gaps) / len(gaps)
+        _, _, diameters = unpack(x)
+        return sum((gap - mean)**2 for gap in gaps) - DIAMETER_WEIGHT * sum(diameters)
+
+    def tuning_margins(x):
+        apply(x)
+        errors = [quick_cents(model, *target) for target in targets]
+        return [BALANCE_CENTS - error for error in errors] + [BALANCE_CENTS + error for error in errors]
+
+    def spacing_margins(x):
+        gaps = spacings(x)
+        margins = []
+
+        for index in range(fingers - 1):
+            low, high = spacing_limits(flute, index)
+            margins += [gaps[index] - low, high - gaps[index]]
+
+        _, positions, _ = unpack(x)
+        margins.append(foot_limit(flute, positions[-1], key_radius * 2000) - positions[-2])
+
+        return margins
+
+    x0 = [model.length] + [position for position, _, _ in model.holes] + [radius * 2000 for _, radius, _ in model.holes[:fingers]]
+    bounds = [(None, None)] * (1 + holes) + [(MIN_HOLE_DIAMETER, MAX_HOLE_DIAMETER)] * fingers
+
+    result = minimize(
+        cost, x0, method='SLSQP', bounds=bounds,
+        constraints=[{'type': 'ineq', 'fun': tuning_margins}, {'type': 'ineq', 'fun': spacing_margins}],
+        options={'eps': BALANCE_STEP, 'maxiter': BALANCE_ITERATIONS},
+    )
+
+    apply(result.x)
+    length, positions, diameters = unpack(result.x)
+
+    return length, positions, diameters + [key_radius * 2000]
+
+
+def report(model, length, positions, diameters):
     print(f'LENGTH_BELOW_BLOW_HOLE = {length:.1f}')
-    print(f'TONE_HOLE_DIAMETERS = ({", ".join(f"{d:.1f}" for d in diameters)})')
+    print(f'TONE_HOLE_INNER_DIAMETERS = ({", ".join(f"{d:.1f}" for d in diameters)})')
     print(f'TONE_HOLE_POSITIONS = ({", ".join(f"{p:.1f}" for p in positions)})')
     print(f'Spacings: {", ".join(f"{b - a:.1f}" for a, b in zip(positions, positions[1:]))}')
-    print(f'Foot sleeve clearance: {sleeve_top(model.flute, positions[-1], diameters[-1]) - positions[-2] - diameters[-2]/2:.1f}')
+    print(f'Foot sleeve clearance: {sleeve_top(model.flute, positions[-1], diameters[-1]) - positions[-2] - 1000 * model.holes[-2][2]:.1f}')
     print()
 
     for fingering, key_open, name in TARGETS:
         print(f'{fingering:<12}{"open" if key_open else "":<6}{name:<5}{cents(model, fingering, key_open, frequency_of(name)):+.1f} cents')
+
+
+def main():
+    path = sys.argv[1] if len(sys.argv) > 1 else acoustics.FLUTE_PATH
+    model = acoustics.Model(acoustics.load_flute(path))
+
+    print('In tune:')
+    report(model, *tune(model))
+
+    print()
+    print(f'Balanced within {BALANCE_CENTS} cents:')
+    report(model, *balance(model))
 
 
 if __name__ == '__main__':

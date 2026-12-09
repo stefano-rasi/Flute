@@ -1,3 +1,5 @@
+import math
+
 from enum import Enum, auto
 from pathlib import Path
 from functools import cached_property
@@ -35,9 +37,6 @@ class BaroqueFlute:
     KEY_PIVOT_DIAMETER = 1
     KEY_PIVOT_CLEARANCE = 0.2
 
-    TONE_HOLE_DIAMETERS = (7.0, 7.0, 6.7, 6.0, 7.0, 6.0, 7.0)
-    TONE_HOLE_POSITIONS = (212.9, 249.9, 289.9, 340.0, 363.1, 412.3, 452.1)
-
     HINGE_WIDTH = 15
     HINGE_RADIAL_EXTENT = 7.5
     HINGE_SLOT_CLEARANCE = 0.4
@@ -53,11 +52,15 @@ class BaroqueFlute:
     PAD_KEY_SLOT_CLEARANCE = 1
 
     LENGTH_ABOVE_BLOW_HOLE = 70
-    LENGTH_BELOW_BLOW_HOLE = 507.1
+    LENGTH_BELOW_BLOW_HOLE = 508.3
 
     BLOW_HOLE_DIAMETER = 8
     BLOW_HOLE_RING_WIDTH = 25
     BLOW_HOLE_CHIMNEY_HEIGHT = 4.5
+
+    TONE_HOLE_DIAMETER = 7
+    TONE_HOLE_POSITIONS = (214.2, 249.3, 284.5, 332.2, 364.5, 402.0, 449.1)
+    TONE_HOLE_INNER_DIAMETERS = (7.0, 7.0, 5.3, 4.0, 7.0, 4.0, 7.0)
 
     HEAD_JOINT_FROM_BLOW_HOLE = 130
 
@@ -88,7 +91,7 @@ class BaroqueFlute:
         self.inner_radius = self.BORE_DIAMETER/2
         self.outer_radius = self.inner_radius + self.WALL_THICKNESS
 
-        self.keyed_hole_radius = self.TONE_HOLE_DIAMETERS[-1]/2
+        self.keyed_hole_radius = self.TONE_HOLE_DIAMETER/2
 
         self.blow_hole_top = self.inner_radius + self.BLOW_HOLE_CHIMNEY_HEIGHT
 
@@ -122,6 +125,18 @@ class BaroqueFlute:
     def hole(self, diameter, z, top=None):
         return cq.Workplane('YZ').circle(diameter/2).extrude(top or self.outer_radius).translate((0, 0, z))
 
+    def tapered_hole(self, inner_diameter, z):
+        if inner_diameter >= self.TONE_HOLE_DIAMETER:
+            return self.hole(self.TONE_HOLE_DIAMETER, z)
+
+        inner_radius, outer_radius = inner_diameter/2, self.TONE_HOLE_DIAMETER/2
+
+        start = self.inner_radius - self.WALL_THICKNESS
+
+        start_radius = inner_radius - (outer_radius - inner_radius) * (self.inner_radius - start) / self.WALL_THICKNESS
+
+        return cq.Solid.makeCone(start_radius, outer_radius, self.outer_radius - start, cq.Vector(start, 0, z), cq.Vector(1, 0, 0))
+
     def blow_hole_ring(self):
         return self.pipe(self.blow_hole_top, self.inner_radius, self.BLOW_HOLE_RING_WIDTH).translate((0, 0, self.z(0) - self.BLOW_HOLE_RING_WIDTH/2))
 
@@ -140,8 +155,8 @@ class BaroqueFlute:
             .translate((0, 0, cork_top - self.CORK_THICKNESS))
         )
 
-        for diameter, position in zip(self.TONE_HOLE_DIAMETERS, self.TONE_HOLE_POSITIONS):
-            tube = tube.cut(self.hole(diameter, self.z(position)))
+        for inner_diameter, position in zip(self.TONE_HOLE_INNER_DIAMETERS, self.TONE_HOLE_POSITIONS):
+            tube = tube.cut(self.tapered_hole(inner_diameter, self.z(position)))
 
         return tube
 
@@ -331,7 +346,7 @@ class BaroqueFlute:
 GREEN = 'hsl(120, 100%, 45%)'
 YELLOW = 'hsl(55, 100%, 50%)'
 
-OPACITY = 0.5
+OPACITY = 1
 
 flute = BaroqueFlute()
 
