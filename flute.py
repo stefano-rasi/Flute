@@ -37,6 +37,8 @@ class BaroqueFlute:
     KEY_PIVOT_DIAMETER = 1
     KEY_PIVOT_CLEARANCE = 0.2
 
+    KEYED_HOLE_DIAMETER = 7
+
     HINGE_WIDTH = 15
     HINGE_RADIAL_EXTENT = 7.5
     HINGE_SLOT_CLEARANCE = 0.4
@@ -52,15 +54,15 @@ class BaroqueFlute:
     PAD_KEY_SLOT_CLEARANCE = 1
 
     LENGTH_ABOVE_BLOW_HOLE = 70
-    LENGTH_BELOW_BLOW_HOLE = 508.3
+    LENGTH_BELOW_BLOW_HOLE = 508.8
 
     BLOW_HOLE_DIAMETER = 8
     BLOW_HOLE_RING_WIDTH = 25
     BLOW_HOLE_CHIMNEY_HEIGHT = 4.5
 
-    TONE_HOLE_DIAMETER = 7
-    TONE_HOLE_POSITIONS = (214.2, 249.3, 284.5, 332.2, 364.5, 402.0, 449.1)
-    TONE_HOLE_INNER_DIAMETERS = (7.0, 7.0, 5.3, 4.0, 7.0, 4.0, 7.0)
+    TONE_HOLE_DIAMETER = 5
+    TONE_HOLE_POSITIONS = (210.8, 248.5, 288.5, 337.0, 362.0, 402.1, 449.7)
+    TONE_HOLE_INNER_DIAMETERS = (8.0, 8.0, 8.0, 6.6, 8.0, 5.0, 7.0)
 
     HEAD_JOINT_FROM_BLOW_HOLE = 130
 
@@ -91,7 +93,7 @@ class BaroqueFlute:
         self.inner_radius = self.BORE_DIAMETER/2
         self.outer_radius = self.inner_radius + self.WALL_THICKNESS
 
-        self.keyed_hole_radius = self.TONE_HOLE_DIAMETER/2
+        self.keyed_hole_radius = self.KEYED_HOLE_DIAMETER/2
 
         self.blow_hole_top = self.inner_radius + self.BLOW_HOLE_CHIMNEY_HEIGHT
 
@@ -125,12 +127,14 @@ class BaroqueFlute:
     def hole(self, diameter, z, top=None):
         return cq.Workplane('YZ').circle(diameter/2).extrude(top or self.outer_radius).translate((0, 0, z))
 
-    def tapered_hole(self, inner_diameter, z):
-        if inner_diameter >= self.TONE_HOLE_DIAMETER:
-            return self.hole(self.TONE_HOLE_DIAMETER, z)
+    def tapered_hole(self, inner_diameter, outer_diameter, z):
+        """Tone hole of outer_diameter outside and inner_diameter at the bore, narrower or wider."""
+        if inner_diameter == outer_diameter:
+            return self.hole(outer_diameter, z)
 
-        inner_radius, outer_radius = inner_diameter/2, self.TONE_HOLE_DIAMETER/2
+        inner_radius, outer_radius = inner_diameter/2, outer_diameter/2
 
+        # Start one wall thickness inside the bore so the cone cuts through the curved bore surface
         start = self.inner_radius - self.WALL_THICKNESS
 
         start_radius = inner_radius - (outer_radius - inner_radius) * (self.inner_radius - start) / self.WALL_THICKNESS
@@ -155,8 +159,10 @@ class BaroqueFlute:
             .translate((0, 0, cork_top - self.CORK_THICKNESS))
         )
 
-        for inner_diameter, position in zip(self.TONE_HOLE_INNER_DIAMETERS, self.TONE_HOLE_POSITIONS):
-            tube = tube.cut(self.tapered_hole(inner_diameter, self.z(position)))
+        outer_diameters = [self.TONE_HOLE_DIAMETER] * (len(self.TONE_HOLE_POSITIONS) - 1) + [self.KEYED_HOLE_DIAMETER]
+
+        for inner_diameter, outer_diameter, position in zip(self.TONE_HOLE_INNER_DIAMETERS, outer_diameters, self.TONE_HOLE_POSITIONS):
+            tube = tube.cut(self.tapered_hole(inner_diameter, outer_diameter, self.z(position)))
 
         return tube
 

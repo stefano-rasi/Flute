@@ -96,7 +96,7 @@ def inner_correction(hole_radius, bore_radius):
 
 
 def tone_hole(load, frequency, bore_radius, hole_radius, outer_radius, chimney, is_open):
-    """Tone hole of hole_radius at the bore that may widen to outer_radius outside.
+    """Tone hole of hole_radius at the bore and outer_radius outside, wider or narrower.
 
     A conical chimney has the inertance of a cylinder of hole_radius
     shortened by the ratio of the radii, and the volume of a cylinder of
@@ -130,7 +130,8 @@ class Model:
         # Holes are (position, radius at the bore, radius outside)
         count = len(flute.TONE_HOLE_POSITIONS)
         inner = getattr(flute, 'TONE_HOLE_INNER_DIAMETERS', None) or getattr(flute, 'TONE_HOLE_DIAMETERS', None) or [flute.TONE_HOLE_DIAMETER] * count
-        outer = [flute.TONE_HOLE_DIAMETER] * count if hasattr(flute, 'TONE_HOLE_INNER_DIAMETERS') else inner
+        keyed = getattr(flute, 'KEYED_HOLE_DIAMETER', flute.TONE_HOLE_DIAMETER)
+        outer = [flute.TONE_HOLE_DIAMETER] * (count - 1) + [keyed] if hasattr(flute, 'TONE_HOLE_INNER_DIAMETERS') else inner
 
         self.holes = [(position, a / 2000, b / 2000) for position, a, b in zip(flute.TONE_HOLE_POSITIONS, inner, outer)]
 

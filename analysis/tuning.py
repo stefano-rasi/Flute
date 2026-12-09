@@ -39,9 +39,9 @@ SOCKET_MARGIN = 2
 POSITION_STEP = 5
 DIAMETER_STEP = 0.5
 TOLERANCE_CENTS = 0.1
-MAX_HOLE_DIAMETER = 7
+MAX_HOLE_DIAMETER = 8
 MIN_HOLE_SPACING = 12
-MIN_HOLE_DIAMETER = 4
+MIN_HOLE_DIAMETER = 5
 SECANT_ITERATIONS = 8
 HAND_SPACING_MAX = 55
 BALANCE_CENTS = 5
@@ -153,8 +153,11 @@ def tune(model):
     outer_radii = [radius for _, _, radius in model.holes]
     fingers = len(positions) - 1
 
+    # Tapered holes keep their outer size; plain holes are as wide outside as at the bore
+    tapered = hasattr(flute, 'TONE_HOLE_INNER_DIAMETERS')
+
     def apply():
-        model.holes = [(position, diameter / 2000, max(outer, diameter / 2000)) for position, diameter, outer in zip(positions, diameters, outer_radii)]
+        model.holes = [(position, diameter / 2000, outer if tapered else diameter / 2000) for position, diameter, outer in zip(positions, diameters, outer_radii)]
 
     def target(index):
         fingering, key_open, name = TARGETS[len(positions) - index]
