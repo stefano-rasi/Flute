@@ -34,14 +34,15 @@ class BaroqueFlute:
     KEY_PIVOT_OFFSET = 4
     KEY_PROFILE_FILE = Path(__file__).with_name('key.dxf')
     KEY_ANGLE_DEGREES = 6
-    KEY_PIVOT_DIAMETER = 1
-    KEY_PIVOT_CLEARANCE = 0.2
+    KEY_PIVOT_DIAMETER = 1.75
+    KEY_PIVOT_CLEARANCE = 0.3
 
     KEYED_HOLE_DIAMETER = 7
 
     HINGE_WIDTH = 15
     HINGE_RADIAL_EXTENT = 7.5
     HINGE_SLOT_CLEARANCE = 0.4
+    HINGE_PIVOT_CLEARANCE = 0.1
 
     BODY_SPLIT_AFTER_HOLE = 3
 
@@ -104,6 +105,7 @@ class BaroqueFlute:
 
         self.key_pivot_radius = self.socket_outer_radius + self.KEY_PIVOT_OFFSET
         self.key_pivot_hole_radius = (self.KEY_PIVOT_DIAMETER + self.KEY_PIVOT_CLEARANCE) / 2
+        self.hinge_pivot_hole_radius = (self.KEY_PIVOT_DIAMETER + self.HINGE_PIVOT_CLEARANCE) / 2
 
         split = self.BODY_SPLIT_AFTER_HOLE
 
@@ -265,7 +267,7 @@ class BaroqueFlute:
             .intersect(cq.Workplane('XY').box(self.hinge_outer_radius, self.HINGE_WIDTH, self.JOINT_LENGTH).translate(box_center))
             .cut(cq.Workplane('XY').circle(self.socket_radius).extrude(self.JOINT_LENGTH))
             .cut(cq.Workplane('XY').box(self.hinge_outer_radius, self.KEY_WIDTH + self.HINGE_SLOT_CLEARANCE, self.JOINT_LENGTH).translate(box_center))
-            .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.key_pivot_hole_radius).translate((self.key_pivot_radius, 0, self.JOINT_LENGTH/2)))
+            .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.hinge_pivot_hole_radius).translate((self.key_pivot_radius, 0, self.JOINT_LENGTH/2)))
             .translate((0, 0, self.foot_joint_z - self.JOINT_LENGTH/2))
         )
 
