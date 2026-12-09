@@ -4,13 +4,17 @@ Run with `python analysis/acoustics.py [path/to/flute.py]`. The geometry comes f
 BaroqueFlute; the flute plays near the minima of the input impedance seen
 from the blow hole, which is the parallel of the cork cavity and of the
 body with its tone holes, in series with the blow hole chimney.
+
+Every function takes the frequency as a number or as a numpy array, so a
+whole spectrum is computed in one pass.
 """
 
-import cmath
 import math
 import os
 import sys
 from pathlib import Path
+
+import numpy as np
 
 FLUTE_PATH = Path(__file__).resolve().parent.parent / 'flute.py'
 
@@ -62,7 +66,7 @@ def load_flute(path):
 
 def wavenumber(frequency, radius):
     omega = 2 * math.pi * frequency
-    root = math.sqrt(frequency)
+    root = np.sqrt(frequency)
 
     return omega / SPEED_OF_SOUND * (1 + 1.65e-3 / (radius * root)) - 2.95e-5j * root / radius
 
@@ -75,7 +79,7 @@ def cylinder(load, frequency, radius, length):
     k = wavenumber(frequency, radius)
     zc = impedance(radius)
 
-    cos, sin = cmath.cos(k * length), cmath.sin(k * length)
+    cos, sin = np.cos(k * length), np.sin(k * length)
 
     if load is None:
         return -1j * zc * cos / sin
@@ -110,10 +114,10 @@ def tone_hole(load, frequency, bore_radius, hole_radius, outer_radius, chimney, 
 
     if is_open:
         length = chimney * ratio + inner + HOLE_RADIATION_FACTOR * outer_radius * ratio**2
-        shunt = 1j * zh * cmath.tan(k * length) + zh * (k.real * hole_radius)**2 / 4
+        shunt = 1j * zh * np.tan(k * length) + zh * (np.real(k) * hole_radius)**2 / 4
     else:
         volume = chimney * (1 + 1/ratio + 1/ratio**2) / 3
-        shunt = -1j * zh / cmath.tan(k * volume) + 1j * zh * k * inner
+        shunt = -1j * zh / np.tan(k * volume) + 1j * zh * k * inner
 
     series = 1j * zh * k * -0.28 * hole_radius * (hole_radius / bore_radius)**2
 
@@ -144,13 +148,29 @@ class Model:
     def chimney(self, position, top):
         return (top - self.bore_radius(position) * 1000) / 1000
 
-    def bore(self, load, frequency, start, end):
-        slices = max(1, math.ceil((end - start) / SLICE_LENGTH))
-        step = (end - start) / slices
+    def slices(self, start, end):
+        """(radius, length) in m of the cylinders that make up the bore from start to end.
 
-        for i in reversed(range(slices)):
-            middle = start + (i + 0.5) * step
-            load = cylinder(load, frequency, self.bore_radius(middle), step / 1000)
+        Neighbouring slices of the same radius merge into one cylinder,
+        which gives the same result as chaining them.
+        """
+        count = max(1, math.ceil((end - start) / SLICE_LENGTH))
+        step = (end - start) / count
+
+        merged = []
+        for i in range(count):
+            radius = self.bore_radius(start + (i + 0.5) * step)
+
+            if merged and merged[-1][0] == radius:
+                merged[-1][1] += step / 1000
+            else:
+                merged.append([radius, step / 1000])
+
+        return merged
+
+    def bore(self, load, frequency, start, end):
+        for radius, length in reversed(self.slices(start, end)):
+            load = cylinder(load, frequency, radius, length)
 
         return load
 
@@ -180,13 +200,9 @@ class Model:
         return self.bore(load, frequency, 0, position)
 
     def cork_cavity(self, frequency):
-        slices = max(1, math.ceil(self.cork / SLICE_LENGTH))
-        step = self.cork / slices
-
         load = None
-        for i in range(slices):
-            middle = -self.cork + (i + 0.5) * step
-            load = cylinder(load, frequency, self.bore_radius(middle), step / 1000)
+        for radius, length in self.slices(-self.cork, 0):
+            load = cylinder(load, frequency, radius, length)
 
         return load
 
@@ -198,7 +214,7 @@ class Model:
 
         length = self.chimney(0, self.blow_hole_top) + inner_correction(radius, self.bore_radius(0)) + BLOW_HOLE_RADIATION_FACTOR * radius
 
-        return 1j * zh * cmath.tan(k * length) + zh * (k.real * radius)**2 / 4
+        return 1j * zh * np.tan(k * length) + zh * (np.real(k) * radius)**2 / 4
 
     def input_impedance(self, frequency, open_holes):
         body = self.body(frequency, open_holes)
@@ -206,9 +222,13 @@ class Model:
 
         return self.blow_hole(frequency) + body * cork / (body + cork)
 
+    def log_magnitudes(self, frequencies, open_holes):
+        """Natural log of |Z| at each frequency, as a list."""
+        return np.log(np.abs(self.input_impedance(np.asarray(frequencies, dtype=float), open_holes))).tolist()
+
     def resonances(self, open_holes):
         frequencies = [MIN_FREQUENCY + i * FREQUENCY_STEP for i in range(int((MAX_FREQUENCY - MIN_FREQUENCY) / FREQUENCY_STEP) + 1)]
-        magnitudes = [math.log(abs(self.input_impedance(f, open_holes))) for f in frequencies]
+        magnitudes = self.log_magnitudes(frequencies, open_holes)
 
         found = []
         for i in range(1, len(frequencies) - 1):
@@ -233,7 +253,7 @@ class Model:
         """
         steps = int(1200 * math.log2(SPECTRUM_HIGH / SPECTRUM_LOW) / SPECTRUM_STEP_CENTS)
         frequencies = [SPECTRUM_LOW * 2 ** (i * SPECTRUM_STEP_CENTS / 1200) for i in range(steps + 1)]
-        magnitudes = [math.log(abs(self.input_impedance(f, open_holes))) for f in frequencies]
+        magnitudes = self.log_magnitudes(frequencies, open_holes)
 
         found = []
         for i in range(1, steps):

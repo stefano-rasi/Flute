@@ -68,11 +68,11 @@ def resonance_near(model, holes, target):
 
     steps = int((high - low) / SEARCH_STEP)
     frequencies = [low + i * SEARCH_STEP for i in range(steps + 1)]
-    magnitudes = [abs(model.input_impedance(f, holes)) for f in frequencies]
+    magnitudes = model.log_magnitudes(frequencies, holes)
 
     best = min(range(1, steps), key=lambda i: magnitudes[i])
 
-    a, b, c = (math.log(m) for m in magnitudes[best - 1:best + 2])
+    a, b, c = magnitudes[best - 1:best + 2]
 
     return frequencies[best] + 0.5 * (a - c) / (a - 2*b + c) * SEARCH_STEP
 
@@ -231,7 +231,7 @@ def quick_cents(model, fingering, key_open, target):
     holes = open_holes(fingering, key_open)
     steps = BALANCE_SEARCH_CENTS // BALANCE_SEARCH_STEP_CENTS
     offsets = [i * BALANCE_SEARCH_STEP_CENTS for i in range(-steps, steps + 1)]
-    magnitudes = [math.log(abs(model.input_impedance(target * 2 ** (c / 1200), holes))) for c in offsets]
+    magnitudes = model.log_magnitudes([target * 2 ** (c / 1200) for c in offsets], holes)
 
     best = min(range(1, len(offsets) - 1), key=lambda i: magnitudes[i])
     a, b, c = magnitudes[best - 1:best + 2]
