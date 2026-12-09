@@ -64,8 +64,9 @@ class BaroqueFlute:
 
     SPRING_WIDTH = 4
     SPRING_PRELOAD = 1.25
+    SPRING_POCKET_SKIN = 0.5
     SPRING_TIP_THICKNESS = 0.8
-    SPRING_WINDOW_MARGIN = 2
+    SPRING_POCKET_MARGIN = 2
     SPRING_ROOT_THICKNESS = 1.8
     SPRING_SLOT_CLEARANCE = 0.2
     SPRING_TIP_FROM_PIVOT = 5
@@ -99,6 +100,8 @@ class BaroqueFlute:
 
         self.socket_radius = self.outer_radius + self.JOINT_CLEARANCE
         self.socket_outer_radius = self.outer_radius + self.JOINT_THICKNESS
+
+        self.spring_pocket_radius = self.socket_radius + self.SPRING_POCKET_SKIN
 
         self.hinge_outer_radius = self.socket_outer_radius + self.HINGE_RADIAL_EXTENT
 
@@ -265,14 +268,14 @@ class BaroqueFlute:
 
         return lower_body
 
-    def spring_window(self):
+    def spring_pocket(self):
         bottom = self.foot_joint_z - self.JOINT_LENGTH/2
-        top = self.foot_joint_z - self.SPRING_TIP_FROM_PIVOT + self.SPRING_WINDOW_MARGIN
+        top = self.foot_joint_z - self.SPRING_TIP_FROM_PIVOT + self.SPRING_POCKET_MARGIN
 
         return (
             cq.Workplane('XY')
-            .box(self.hinge_outer_radius - self.outer_radius, self.KEY_WIDTH + self.HINGE_SLOT_CLEARANCE, top - bottom + 1, centered=(False, True, False))
-            .translate((self.outer_radius, 0, bottom - 1))
+            .box(self.hinge_outer_radius - self.spring_pocket_radius, self.KEY_WIDTH + self.HINGE_SLOT_CLEARANCE, top - bottom + 1, centered=(False, True, False))
+            .translate((self.spring_pocket_radius, 0, bottom - 1))
         )
 
     def foot(self):
@@ -283,7 +286,7 @@ class BaroqueFlute:
         )
 
         if self.key_action is KeyAction.SPRING:
-            foot = foot.cut(self.spring_window())
+            foot = foot.cut(self.spring_pocket())
         else:
             boss, pocket = self.magnet_seat()
             foot = foot.union(boss).cut(pocket)
@@ -295,7 +298,7 @@ class BaroqueFlute:
         open_angle = math.radians(self.KEY_ANGLE_DEGREES - self.KEY_TRAVEL_DEGREES)
 
         def surface(z, angle):
-            return (self.outer_radius - self.key_pivot_radius + z * math.sin(angle)) / math.cos(angle)
+            return (self.spring_pocket_radius - self.key_pivot_radius + z * math.sin(angle)) / math.cos(angle)
 
         exit_z = -self.SPRING_EXIT_FROM_PIVOT
         tip_z = -self.SPRING_TIP_FROM_PIVOT
@@ -317,14 +320,20 @@ class BaroqueFlute:
         tops = [(x + thickness(f), z) for f, (x, z) in zip(steps, bottoms)]
 
         start = bottom((start_z - extra - exit_z) / (tip_z - exit_z))
-        radius = thickness(1) / 2
 
-        return (
+        profile = (
             cq.Workplane('XZ')
             .moveTo(*start)
             .lineTo(*bottoms[0])
             .spline(bottoms[1:], includeCurrent=True)
-            .threePointArc((bottoms[-1][0] + radius, tip_z + radius), tops[-1])
+        )
+
+        if extra:
+            profile = profile.lineTo(bottoms[-1][0], tip_z + extra).lineTo(tops[-1][0], tip_z + extra)
+
+        return (
+            profile
+            .lineTo(*tops[-1])
             .spline(tops[-2::-1], includeCurrent=True)
             .lineTo(start[0] + thickness(0), start[1])
             .close()
