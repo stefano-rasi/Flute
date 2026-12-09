@@ -17,7 +17,7 @@ class BaroqueFlute:
 
     WALL_THICKNESS = 1.5
 
-    CORK_DISTANCE = 8
+    CORK_DISTANCE = 17
     CORK_THICKNESS = 2
 
     JOINT_LENGTH = 20
