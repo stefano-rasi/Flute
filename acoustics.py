@@ -1,0 +1,247 @@
+"""Predict the notes of the flute with a transfer matrix model.
+
+Run with `python acoustics.py [path/to/flute.py]`. The geometry comes from
+BaroqueFlute; the flute plays near the minima of the input impedance seen
+from the blow hole, which is the parallel of the cork cavity and of the
+body with its tone holes, in series with the blow hole chimney.
+"""
+
+import cmath
+import math
+import os
+import sys
+from pathlib import Path
+
+TEMPERATURE = 25
+REFERENCE_PITCH = 440
+
+LIP_COVERAGE = 0.25
+HOLE_RADIATION_FACTOR = 0.7
+BLOW_HOLE_RADIATION_FACTOR = 0.82
+
+SLICE_LENGTH = 5
+
+MIN_FREQUENCY = 200
+MAX_FREQUENCY = 3500
+FREQUENCY_STEP = 1
+
+RESONANCES = 3
+
+NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+
+FINGERINGS = [
+    ('xxx xxx', False),
+    ('xxx xxx', True),
+    ('xxx xxo', False),
+    ('xxx xoo', False),
+    ('xxx ooo', False),
+    ('xxo ooo', False),
+    ('xoo ooo', False),
+    ('ooo ooo', False),
+]
+
+SPEED_OF_SOUND = 331.45 * math.sqrt(1 + TEMPERATURE / 273.15)
+AIR_DENSITY = 1.2929 * 273.15 / (273.15 + TEMPERATURE)
+
+
+def load_flute(path):
+    source = Path(path).read_text(encoding='utf-8').split('\nflute = ')[0]
+    namespace = {'__file__': str(path)}
+    exec(compile(source, str(path), 'exec'), namespace)
+
+    return namespace['BaroqueFlute']()
+
+
+def wavenumber(frequency, radius):
+    omega = 2 * math.pi * frequency
+    root = math.sqrt(frequency)
+
+    return omega / SPEED_OF_SOUND * (1 + 1.65e-3 / (radius * root)) - 2.95e-5j * root / radius
+
+
+def impedance(radius):
+    return AIR_DENSITY * SPEED_OF_SOUND / (math.pi * radius**2)
+
+
+def cylinder(load, frequency, radius, length):
+    k = wavenumber(frequency, radius)
+    zc = impedance(radius)
+
+    cos, sin = cmath.cos(k * length), cmath.sin(k * length)
+
+    if load is None:
+        return -1j * zc * cos / sin
+
+    return zc * (load * cos + 1j * zc * sin) / (zc * cos + 1j * load * sin)
+
+
+def open_end(frequency, radius):
+    k = 2 * math.pi * frequency / SPEED_OF_SOUND
+
+    return impedance(radius) * (0.25 * (k * radius)**2 + 1j * 0.6133 * k * radius)
+
+
+def inner_correction(hole_radius, bore_radius):
+    d = hole_radius / bore_radius
+
+    return hole_radius * (0.822 - 0.095*d - 1.566*d**2 + 2.138*d**3 - 1.640*d**4 + 0.502*d**5)
+
+
+def tone_hole(load, frequency, bore_radius, hole_radius, chimney, is_open):
+    k = wavenumber(frequency, hole_radius)
+    zh = impedance(hole_radius)
+
+    inner = inner_correction(hole_radius, bore_radius)
+
+    if is_open:
+        length = chimney + inner + HOLE_RADIATION_FACTOR * hole_radius
+        shunt = 1j * zh * cmath.tan(k * length) + zh * (k.real * hole_radius)**2 / 4
+    else:
+        shunt = -1j * zh / cmath.tan(k * chimney) + 1j * zh * k * inner
+
+    series = 1j * zh * k * -0.28 * hole_radius * (hole_radius / bore_radius)**2
+
+    return series + shunt * load / (shunt + load)
+
+
+class Model:
+    def __init__(self, flute):
+        self.flute = flute
+
+        bore_radius = getattr(flute, 'bore_radius', lambda position: flute.inner_radius)
+        self.bore_radius = lambda position: bore_radius(position) / 1000
+
+        diameters = flute.TONE_HOLE_DIAMETER
+        if not isinstance(diameters, (tuple, list)):
+            diameters = [diameters] * len(flute.TONE_HOLE_POSITIONS)
+
+        self.holes = [(position, diameter / 2000) for position, diameter in zip(flute.TONE_HOLE_POSITIONS, diameters)]
+
+        self.length = flute.LENGTH_BELOW_BLOW_HOLE
+        self.cork = flute.CORK_DISTANCE
+
+        self.blow_hole_radius = flute.BLOW_HOLE_DIAMETER / 2000
+        self.blow_hole_top = getattr(flute, 'blow_hole_top', flute.outer_radius)
+
+    def chimney(self, position, top):
+        return (top - self.bore_radius(position) * 1000) / 1000
+
+    def bore(self, load, frequency, start, end):
+        slices = max(1, math.ceil((end - start) / SLICE_LENGTH))
+        step = (end - start) / slices
+
+        for i in reversed(range(slices)):
+            middle = start + (i + 0.5) * step
+            load = cylinder(load, frequency, self.bore_radius(middle), step / 1000)
+
+        return load
+
+    def body(self, frequency, open_holes):
+        position = self.length
+        load = open_end(frequency, self.bore_radius(position))
+
+        keyed = len(self.holes) - 1
+
+        for index in reversed(range(len(self.holes))):
+            hole_position, hole_radius = self.holes[index]
+
+            load = self.bore(load, frequency, hole_position, position)
+            position = hole_position
+
+            top = self.flute.outer_radius
+            chimney = self.chimney(hole_position, top)
+
+            if index == keyed:
+                chimney += self.flute.PAD_SEAT_HEIGHT / 1000
+
+                if not open_holes[index]:
+                    chimney = max(chimney - self.flute.PAD_PLUG_LENGTH / 1000, 1e-4)
+
+            load = tone_hole(load, frequency, self.bore_radius(hole_position), hole_radius, chimney, open_holes[index])
+
+        return self.bore(load, frequency, 0, position)
+
+    def cork_cavity(self, frequency):
+        slices = max(1, math.ceil(self.cork / SLICE_LENGTH))
+        step = self.cork / slices
+
+        load = None
+        for i in range(slices):
+            middle = -self.cork + (i + 0.5) * step
+            load = cylinder(load, frequency, self.bore_radius(middle), step / 1000)
+
+        return load
+
+    def blow_hole(self, frequency):
+        radius = self.blow_hole_radius * math.sqrt(1 - LIP_COVERAGE)
+
+        k = wavenumber(frequency, radius)
+        zh = impedance(radius)
+
+        length = self.chimney(0, self.blow_hole_top) + inner_correction(radius, self.bore_radius(0)) + BLOW_HOLE_RADIATION_FACTOR * radius
+
+        return 1j * zh * cmath.tan(k * length) + zh * (k.real * radius)**2 / 4
+
+    def input_impedance(self, frequency, open_holes):
+        body = self.body(frequency, open_holes)
+        cork = self.cork_cavity(frequency)
+
+        return self.blow_hole(frequency) + body * cork / (body + cork)
+
+    def resonances(self, open_holes):
+        frequencies = [MIN_FREQUENCY + i * FREQUENCY_STEP for i in range(int((MAX_FREQUENCY - MIN_FREQUENCY) / FREQUENCY_STEP) + 1)]
+        magnitudes = [math.log(abs(self.input_impedance(f, open_holes))) for f in frequencies]
+
+        found = []
+        for i in range(1, len(frequencies) - 1):
+            a, b, c = magnitudes[i - 1], magnitudes[i], magnitudes[i + 1]
+
+            if b < a and b < c:
+                offset = 0.5 * (a - c) / (a - 2*b + c)
+                found.append(frequencies[i] + offset * FREQUENCY_STEP)
+
+                if len(found) == RESONANCES:
+                    break
+
+        return found
+
+
+def note(frequency):
+    midi = 69 + 12 * math.log2(frequency / REFERENCE_PITCH)
+    nearest = round(midi)
+
+    return f'{NOTE_NAMES[nearest % 12]}{nearest // 12 - 1}', round((midi - nearest) * 100)
+
+
+def main():
+    path = sys.argv[1] if len(sys.argv) > 1 else Path(__file__).with_name('flute.py')
+    model = Model(load_flute(path))
+
+    print(f'Reference A4 = {REFERENCE_PITCH} Hz, {TEMPERATURE} C, lip coverage {LIP_COVERAGE:.0%}')
+    print()
+    print(f'{"Fingering":<12}{"Key":<6}{"1st":>14}{"2nd":>14}{"3rd":>14}{"Octave":>10}{"Twelfth":>10}')
+
+    for fingering, key_open in FINGERINGS:
+        open_holes = [c == 'o' for c in fingering.replace(' ', '')] + [key_open]
+
+        found = model.resonances(open_holes)
+
+        columns = []
+        for frequency in found:
+            name, cents = note(frequency)
+            columns.append(f'{name} {cents:+d}'.rjust(14))
+
+        columns += [''.rjust(14)] * (RESONANCES - len(found))
+
+        octave = f'{1200 * math.log2(found[1] / found[0]) - 1200:+.0f}' if len(found) > 1 else ''
+        twelfth = f'{1200 * math.log2(found[2] / found[0]) - 1902:+.0f}' if len(found) > 2 else ''
+
+        print(f'{fingering:<12}{"open" if key_open else "":<6}{"".join(columns)}{octave:>10}{twelfth:>10}')
+
+
+if __name__ == '__main__':
+    main()
+
+    # Skip the OpenCascade teardown loaded by flute.py, which crashes on exit
+    sys.stdout.flush()
+    os._exit(0)
