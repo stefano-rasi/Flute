@@ -77,7 +77,7 @@ class BaroqueFlute:
     TENON_RECESS_TIP_MARGIN = 1.5
     TENON_RECESS_SHOULDER_MARGIN = 1.5
 
-    def __init__(self, key_action=KeyAction.SPRING, tenon=Tenon.RECESSED):
+    def __init__(self, key_action=KeyAction.MAGNETS, tenon=Tenon.RECESSED):
         self.key_action = key_action
         self.tenon = tenon
 
