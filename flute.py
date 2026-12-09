@@ -35,8 +35,8 @@ class BaroqueFlute:
     KEY_PIVOT_DIAMETER = 1
     KEY_PIVOT_CLEARANCE = 0.2
 
-    TONE_HOLE_DIAMETER = 8
-    TONE_HOLE_POSITIONS = (216.8, 254.0, 295.6, 347.3, 368.0, 423.1, 456.5)
+    TONE_HOLE_DIAMETERS = (8.0, 8.0, 7.6, 6.6, 8.0, 6.0, 8.0)
+    TONE_HOLE_POSITIONS = (216.8, 254.0, 294.0, 342.7, 367.7, 412.5, 456.1)
 
     HINGE_WIDTH = 15
     HINGE_RADIAL_EXTENT = 7.5
@@ -53,7 +53,7 @@ class BaroqueFlute:
     PAD_KEY_SLOT_CLEARANCE = 1
 
     LENGTH_ABOVE_BLOW_HOLE = 70
-    LENGTH_BELOW_BLOW_HOLE = 507.5
+    LENGTH_BELOW_BLOW_HOLE = 507.2
 
     BLOW_HOLE_DIAMETER = 8
     BLOW_HOLE_RING_WIDTH = 25
@@ -88,7 +88,7 @@ class BaroqueFlute:
         self.inner_radius = self.BORE_DIAMETER/2
         self.outer_radius = self.inner_radius + self.WALL_THICKNESS
 
-        self.tone_hole_radius = self.TONE_HOLE_DIAMETER/2
+        self.keyed_hole_radius = self.TONE_HOLE_DIAMETERS[-1]/2
 
         self.blow_hole_top = self.inner_radius + self.BLOW_HOLE_CHIMNEY_HEIGHT
 
@@ -105,7 +105,7 @@ class BaroqueFlute:
         self.head_joint_z = self.z(self.HEAD_JOINT_FROM_BLOW_HOLE)
         self.body_joint_z = self.z((self.TONE_HOLE_POSITIONS[split - 1] + self.TONE_HOLE_POSITIONS[split]) / 2)
         self.keyed_hole_z = self.z(self.TONE_HOLE_POSITIONS[-1])
-        self.foot_joint_z = self.keyed_hole_z - self.tone_hole_radius - self.FOOT_JOINT_MARGIN - self.JOINT_LENGTH/2
+        self.foot_joint_z = self.keyed_hole_z - self.keyed_hole_radius - self.FOOT_JOINT_MARGIN - self.JOINT_LENGTH/2
 
         self.key_pivot = cq.Location(
             cq.Vector(self.key_pivot_radius, 0, self.foot_joint_z),
@@ -140,8 +140,8 @@ class BaroqueFlute:
             .translate((0, 0, cork_top - self.CORK_THICKNESS))
         )
 
-        for position in self.TONE_HOLE_POSITIONS:
-            tube = tube.cut(self.hole(self.TONE_HOLE_DIAMETER, self.z(position)))
+        for diameter, position in zip(self.TONE_HOLE_DIAMETERS, self.TONE_HOLE_POSITIONS):
+            tube = tube.cut(self.hole(diameter, self.z(position)))
 
         return tube
 
@@ -200,8 +200,8 @@ class BaroqueFlute:
     def pad_seat(self):
         return (
             cq.Workplane('YZ')
-            .circle(self.tone_hole_radius)
-            .circle(self.tone_hole_radius + self.PAD_SEAT_WALL)
+            .circle(self.keyed_hole_radius)
+            .circle(self.keyed_hole_radius + self.PAD_SEAT_WALL)
             .extrude(self.PAD_SEAT_DEPTH + self.PAD_SEAT_HEIGHT)
             .translate((self.outer_radius - self.PAD_SEAT_DEPTH, 0, self.keyed_hole_z))
             .cut(cq.Workplane('XY').circle(self.inner_radius).extrude(self.length))
@@ -316,7 +316,7 @@ class BaroqueFlute:
             .cylinder(self.KEY_THICKNESS, self.PAD_RADIUS)
             .union(
                 cq.Workplane('YZ')
-                .cylinder(self.PAD_PLUG_LENGTH * 2, self.tone_hole_radius - self.PAD_PLUG_CLEARANCE)
+                .cylinder(self.PAD_PLUG_LENGTH * 2, self.keyed_hole_radius - self.PAD_PLUG_CLEARANCE)
                 .translate((-self.KEY_THICKNESS/2, 0, 0))
             )
             .translate((self.outer_radius + self.KEY_THICKNESS/2 + self.PAD_SEAT_HEIGHT, 0, self.keyed_hole_z))

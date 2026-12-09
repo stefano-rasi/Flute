@@ -111,7 +111,7 @@ class Model:
         bore_radius = getattr(flute, 'bore_radius', lambda position: flute.inner_radius)
         self.bore_radius = lambda position: bore_radius(position) / 1000
 
-        diameters = flute.TONE_HOLE_DIAMETER
+        diameters = getattr(flute, 'TONE_HOLE_DIAMETERS', None) or flute.TONE_HOLE_DIAMETER
         if not isinstance(diameters, (tuple, list)):
             diameters = [diameters] * len(flute.TONE_HOLE_POSITIONS)
 
