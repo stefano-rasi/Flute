@@ -28,6 +28,10 @@ class BaroqueFlute:
 
     FOOT_JOINT_MARGIN = 5
 
+    SPLIT_HOLE = 5
+    SPLIT_BRIDGE_WIDTH = 1
+    SPLIT_BRIDGE_DEPTH = 1
+
     KEY_WIDTH = 5
     KEY_LENGTH = 40
     KEY_THICKNESS = 4
@@ -54,15 +58,15 @@ class BaroqueFlute:
     PAD_KEY_SLOT_CLEARANCE = 1
 
     LENGTH_ABOVE_BLOW_HOLE = 70
-    LENGTH_BELOW_BLOW_HOLE = 508.0
+    LENGTH_BELOW_BLOW_HOLE = 508.1
 
     BLOW_HOLE_DIAMETER = 8
     BLOW_HOLE_RING_WIDTH = 25
     BLOW_HOLE_CHIMNEY_HEIGHT = 4.5
 
-    TONE_HOLE_DIAMETER = 5
-    TONE_HOLE_POSITIONS = (208.9, 246.8, 286.5, 336.0, 361.0, 401.4, 443.7)
-    TONE_HOLE_INNER_DIAMETERS = (8.0, 8.0, 8.0, 6.6, 8.0, 5.0, 6.0)
+    TONE_HOLE_DIAMETER = 6
+    TONE_HOLE_POSITIONS = (211.4, 248.9, 291.2, 336.9, 360.3, 409.8, 446.1)
+    TONE_HOLE_INNER_DIAMETERS = (8.0, 8.0, 8.0, 6.0, 8.0, 6.0, 6.0)
 
     HEAD_JOINT_FROM_BLOW_HOLE = 130
 
@@ -127,22 +131,45 @@ class BaroqueFlute:
     def hole(self, diameter, z, top=None):
         return cq.Workplane('YZ').circle(diameter/2).extrude(top or self.outer_radius).translate((0, 0, z))
 
+    def hole_collar(self, outer_diameter):
+        """Depth of the straight top of a tapered hole: how far the tube surface drops across the hole."""
+        return self.outer_radius - math.sqrt(self.outer_radius**2 - (outer_diameter/2)**2)
+
     def tapered_hole(self, inner_diameter, outer_diameter, z):
-        """Tone hole of outer_diameter outside and inner_diameter at the bore, narrower or wider."""
+        """Tone hole of outer_diameter outside and inner_diameter at the bore, narrower or wider.
+
+        The top is straight down to where the tube surface curves away at the
+        sides of the hole, so the edge of the hole stays a circle.
+        """
         if inner_diameter == outer_diameter:
             return self.hole(outer_diameter, z)
 
         inner_radius, outer_radius = inner_diameter/2, outer_diameter/2
+        collar_bottom = self.outer_radius - self.hole_collar(outer_diameter)
+        taper = (outer_radius - inner_radius) / (collar_bottom - self.inner_radius)
 
         # Start one wall thickness inside the bore so the cone cuts through the curved bore surface
         start = self.inner_radius - self.WALL_THICKNESS
+        start_radius = inner_radius - taper * (self.inner_radius - start)
 
-        start_radius = inner_radius - (outer_radius - inner_radius) * (self.inner_radius - start) / self.WALL_THICKNESS
+        cone = cq.Solid.makeCone(start_radius, outer_radius, collar_bottom - start, cq.Vector(start, 0, z), cq.Vector(1, 0, 0))
+        collar = cq.Solid.makeCylinder(outer_radius, self.outer_radius + 1 - collar_bottom, cq.Vector(collar_bottom, 0, z), cq.Vector(1, 0, 0))
 
-        return cq.Solid.makeCone(start_radius, outer_radius, self.outer_radius - start, cq.Vector(start, 0, z), cq.Vector(1, 0, 0))
+        return cone.fuse(collar)
 
     def blow_hole_ring(self):
         return self.pipe(self.blow_hole_top, self.inner_radius, self.BLOW_HOLE_RING_WIDTH).translate((0, 0, self.z(0) - self.BLOW_HOLE_RING_WIDTH/2))
+
+    def split_hole(self, hole, outer_diameter, z):
+        """Leave a bridge along the tube across the top of the hole, so one finger can cover half of it."""
+        hole = hole.val() if hasattr(hole, 'val') else hole
+
+        bridge = cq.Solid.makeBox(
+            self.SPLIT_BRIDGE_DEPTH + 1, self.SPLIT_BRIDGE_WIDTH, outer_diameter + 2,
+            cq.Vector(self.outer_radius - self.SPLIT_BRIDGE_DEPTH, -self.SPLIT_BRIDGE_WIDTH/2, z - outer_diameter/2 - 1)
+        )
+
+        return hole.cut(bridge)
 
     @cached_property
     def tube(self):
@@ -161,8 +188,15 @@ class BaroqueFlute:
 
         outer_diameters = [self.TONE_HOLE_DIAMETER] * (len(self.TONE_HOLE_POSITIONS) - 1) + [self.KEYED_HOLE_DIAMETER]
 
-        for inner_diameter, outer_diameter, position in zip(self.TONE_HOLE_INNER_DIAMETERS, outer_diameters, self.TONE_HOLE_POSITIONS):
-            tube = tube.cut(self.tapered_hole(inner_diameter, outer_diameter, self.z(position)))
+        holes = zip(self.TONE_HOLE_INNER_DIAMETERS, outer_diameters, self.TONE_HOLE_POSITIONS)
+
+        for number, (inner_diameter, outer_diameter, position) in enumerate(holes, 1):
+            hole = self.tapered_hole(inner_diameter, outer_diameter, self.z(position))
+
+            if number == self.SPLIT_HOLE:
+                hole = self.split_hole(hole, outer_diameter, self.z(position))
+
+            tube = tube.cut(hole)
 
         return tube
 

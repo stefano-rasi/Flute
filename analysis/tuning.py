@@ -40,14 +40,14 @@ TARGETS = [
 
 PASSES = 4
 SEARCH_STEP = 1
-FINGER_SPACING = (25, 40)
+FINGER_SPACING = (25, 45)
 SOCKET_MARGIN = 2
 POSITION_STEP = 5
 DIAMETER_STEP = 0.5
 TOLERANCE_CENTS = 0.1
 MAX_HOLE_DIAMETER = 8
 MIN_HOLE_SPACING = 12
-MIN_HOLE_DIAMETER = 5
+MIN_HOLE_DIAMETER = 6
 SECANT_ITERATIONS = 8
 HAND_SPACING_MAX = 55
 BALANCE_CENTS = 5
@@ -61,9 +61,8 @@ EXTRA_CENTS = 15
 CORK_DISTANCES = range(18, 29)
 FEASIBLE_CENTS = 0.5
 
-# F4 stays out: no single hole fingering plays it in tune
 EXTRA_NOTES = [
-    'G#4', 'A#4', 'C5',
+    'F4', 'G#4', 'A#4', 'C5',
     'D5', 'D#5', 'E5', 'F5', 'F#5', 'G5', 'G#5', 'A5', 'A#5', 'B5', 'C6', 'C#6',
 ]
 
@@ -287,7 +286,8 @@ def balance(model):
     usual = dict((name, chart[0]) for name, chart in fingerings.CHART)
     extras = []
     for name in EXTRA_NOTES:
-        fingering = fingerings.best(spectra, name, usual[name]) or usual[name]
+        # A half covered split hole is not among the fingerings best() tries
+        fingering = usual[name] if 'h' in usual[name] else fingerings.best(spectra, name, usual[name]) or usual[name]
         extras.append((name, fingering, fingerings.open_holes(fingering), frequency_of(name)))
     targets = [(fingering, key_open, frequency_of(name)) for fingering, key_open, name in TARGETS]
 

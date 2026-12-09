@@ -3,7 +3,8 @@
 From the chart by Clive Catterall published on woodenflute.com
 (https://woodenflute.com/playing/fingerchart_baroque). Each fingering lists
 holes 1 to 6 from the blow hole down: a digit is a closed hole, '-' an open
-one, and a trailing 'k' means the D# key is pressed open. The first fingering
+one, 'h' a split hole with one half covered, and a trailing 'k' means the
+D# key is pressed open. The first fingering
 of each note is the usual one, the others are alternatives.
 
 best() looks through every combination of holes and key for the one the
@@ -25,7 +26,7 @@ CHART = [
     ('D4', ['123456']),
     ('D#4', ['123456k']),
     ('E4', ['12345-']),
-    ('F4', ['1234-6']),
+    ('F4', ['1234h6', '1234-6']),
     ('F#4', ['1234--k', '123-56']),
     ('G4', ['123---']),
     ('G#4', ['12-456']),
@@ -59,12 +60,12 @@ CHART = [
 
 def open_holes(fingering):
     """Open state of holes 1 to 6 and of the key, as the acoustic model wants it."""
-    return [c == '-' for c in fingering[:6]] + [fingering.endswith('k')]
+    return [acoustics.HALF_OPEN if c == 'h' else c == '-' for c in fingering[:6]] + [fingering.endswith('k')]
 
 
 def display(fingering):
     """Fingering as 'xxx xxx', with 'k' when the key is pressed."""
-    holes = ''.join('o' if c == '-' else 'x' for c in fingering[:6])
+    holes = ''.join({'-': 'o', 'h': 'h'}.get(c, 'x') for c in fingering[:6])
 
     return f'{holes[:3]} {holes[3:]}' + (' k' if fingering.endswith('k') else '')
 

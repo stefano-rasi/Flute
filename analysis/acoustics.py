@@ -25,6 +25,9 @@ LIP_COVERAGE = 0.25
 HOLE_RADIATION_FACTOR = 0.7
 BLOW_HOLE_RADIATION_FACTOR = 0.82
 
+# Open state of a split hole with one of its halves covered
+HALF_OPEN = 0.5
+
 SLICE_LENGTH = 5
 
 MIN_FREQUENCY = 200
@@ -99,24 +102,29 @@ def inner_correction(hole_radius, bore_radius):
     return hole_radius * (0.822 - 0.095*d - 1.566*d**2 + 2.138*d**3 - 1.640*d**4 + 0.502*d**5)
 
 
-def tone_hole(load, frequency, bore_radius, hole_radius, outer_radius, chimney, is_open):
+def tone_hole(load, frequency, bore_radius, hole_radius, outer_radius, chimney, is_open, collar=0, top_radius=None):
     """Tone hole of hole_radius at the bore and outer_radius outside, wider or narrower.
 
-    A conical chimney has the inertance of a cylinder of hole_radius
-    shortened by the ratio of the radii, and the volume of a cylinder of
-    hole_radius lengthened by the mean ratio of the areas.
+    The chimney is a cone from the bore up to a straight collar of
+    outer_radius at the top. A cone has the inertance of a cylinder of
+    hole_radius shortened by the ratio of the radii, and the volume of a
+    cylinder of hole_radius lengthened by the mean ratio of the areas; the
+    collar counts with the square of the ratio. A split hole has a collar of
+    top_radius, the radius of a circle of the same area as its open part.
     """
     k = wavenumber(frequency, hole_radius)
     zh = impedance(hole_radius)
 
     inner = inner_correction(hole_radius, bore_radius)
     ratio = hole_radius / outer_radius
+    top = outer_radius if top_radius is None else top_radius
+    top_ratio = hole_radius / top
 
     if is_open:
-        length = chimney * ratio + inner + HOLE_RADIATION_FACTOR * outer_radius * ratio**2
+        length = (chimney - collar) * ratio + collar * top_ratio**2 + inner + HOLE_RADIATION_FACTOR * top * top_ratio**2
         shunt = 1j * zh * np.tan(k * length) + zh * (np.real(k) * hole_radius)**2 / 4
     else:
-        volume = chimney * (1 + 1/ratio + 1/ratio**2) / 3
+        volume = (chimney - collar) * (1 + 1/ratio + 1/ratio**2) / 3 + collar / top_ratio**2
         shunt = -1j * zh / np.tan(k * volume) + 1j * zh * k * inner
 
     series = 1j * zh * k * -0.28 * hole_radius * (hole_radius / bore_radius)**2
@@ -195,7 +203,18 @@ class Model:
                 if not open_holes[index]:
                     chimney = max(chimney - self.flute.PAD_PLUG_LENGTH / 1000, 1e-4)
 
-            load = tone_hole(load, frequency, self.bore_radius(hole_position), hole_radius, outer_radius, chimney, open_holes[index])
+            collar = getattr(self.flute, 'hole_collar', lambda diameter: 0)(outer_radius * 2000) / 1000
+            top_radius = None
+
+            # The bridge of the split hole takes a strip out of its top, and
+            # half covering it leaves one of the two halves open
+            if index + 1 == getattr(self.flute, 'SPLIT_HOLE', None):
+                area = math.pi * outer_radius**2 - 2 * outer_radius * self.flute.SPLIT_BRIDGE_WIDTH / 1000
+                share = 0.5 if open_holes[index] == HALF_OPEN else 1
+                top_radius = math.sqrt(area * share / math.pi)
+                collar = max(collar, self.flute.SPLIT_BRIDGE_DEPTH / 1000)
+
+            load = tone_hole(load, frequency, self.bore_radius(hole_position), hole_radius, outer_radius, chimney, bool(open_holes[index]), collar, top_radius)
 
         return self.bore(load, frequency, 0, position)
 
