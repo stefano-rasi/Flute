@@ -1,3 +1,5 @@
+import math
+
 from enum import Enum, auto
 from pathlib import Path
 from functools import cached_property
@@ -46,14 +48,6 @@ class BaroqueFlute:
 
     BODY_SPLIT_AFTER_HOLE = 3
 
-    PAD_RADIUS = 6.5
-    PAD_SEAT_WALL = 1
-    PAD_SEAT_DEPTH = 2
-    PAD_SEAT_HEIGHT = 1
-    PAD_PLUG_LENGTH = 1.2
-    PAD_PLUG_CLEARANCE = 0.1
-    PAD_KEY_SLOT_CLEARANCE = 1
-
     LENGTH_ABOVE_BLOW_HOLE = 70
     LENGTH_BELOW_BLOW_HOLE = 520
 
@@ -71,6 +65,15 @@ class BaroqueFlute:
     MAGNET_THICKNESS = 2
     MAGNET_POCKET_CLEARANCE = 0.05
     MAGNET_DISTANCE_FROM_PIVOT = 6.5
+
+    PAD_RADIUS = 6.5
+    PAD_SEAT_WALL = 1
+    PAD_SEAT_DEPTH = 2
+    PAD_SEAT_HEIGHT = 1
+    PAD_PLUG_LENGTH = 1.2
+    PAD_FACE_CLEARANCE = 0.3
+    PAD_KEY_SLOT_CLEARANCE = 1
+    PAD_PLUG_HALF_ANGLE_DEGREES = 45
 
     TENON_CHAMFER = 0.5
     TENON_RECESS_DEPTH = 0.3
@@ -304,15 +307,20 @@ class BaroqueFlute:
 
         pad_key_slot = cq.Workplane('YZ').box(self.KEY_WIDTH, self.KEY_LENGTH + self.PAD_KEY_SLOT_CLEARANCE, self.KEY_THICKNESS).val().moved(self.key_pivot)
 
+        face = self.outer_radius + self.PAD_SEAT_HEIGHT + self.PAD_FACE_CLEARANCE
+
+        slope = math.tan(math.radians(self.PAD_PLUG_HALF_ANGLE_DEGREES))
+
+        face_radius = self.tone_hole_radius + self.PAD_FACE_CLEARANCE * slope
+        tip_radius = face_radius - self.PAD_PLUG_LENGTH * slope
+
+        plug = cq.Solid.makeCone(tip_radius, face_radius, self.PAD_PLUG_LENGTH, cq.Vector(face - self.PAD_PLUG_LENGTH, 0, self.keyed_hole_z), cq.Vector(1, 0, 0))
+
         pad = (
             cq.Workplane('YZ')
             .cylinder(self.KEY_THICKNESS, self.PAD_RADIUS)
-            .union(
-                cq.Workplane('YZ')
-                .cylinder(self.PAD_PLUG_LENGTH * 2, self.tone_hole_radius - self.PAD_PLUG_CLEARANCE)
-                .translate((-self.KEY_THICKNESS/2, 0, 0))
-            )
-            .translate((self.outer_radius + self.KEY_THICKNESS/2 + self.PAD_SEAT_HEIGHT, 0, self.keyed_hole_z))
+            .translate((face + self.KEY_THICKNESS/2, 0, self.keyed_hole_z))
+            .union(plug)
             .cut(pad_key_slot)
         )
 
