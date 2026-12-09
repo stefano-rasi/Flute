@@ -1,6 +1,6 @@
 """Find the body length and the tone hole positions that play a D major scale.
 
-Run with `python tuning.py [path/to/flute.py]`. The model comes from
+Run with `python analysis/tuning.py [path/to/flute.py]`. The model comes from
 acoustics.py; the length is tuned for the lowest note, then each hole from
 the bottom up for the next note of the scale, and the whole loop repeats
 until the positions settle. Each position is found with the secant method
@@ -11,7 +11,6 @@ window around the target note.
 import math
 import os
 import sys
-from pathlib import Path
 
 import acoustics
 
@@ -211,7 +210,7 @@ def tune(model):
 
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else Path(__file__).with_name('flute.py')
+    path = sys.argv[1] if len(sys.argv) > 1 else acoustics.FLUTE_PATH
     model = acoustics.Model(acoustics.load_flute(path))
 
     length, positions, diameters = tune(model)

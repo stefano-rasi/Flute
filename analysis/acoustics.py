@@ -1,6 +1,6 @@
 """Predict the notes of the flute with a transfer matrix model.
 
-Run with `python acoustics.py [path/to/flute.py]`. The geometry comes from
+Run with `python analysis/acoustics.py [path/to/flute.py]`. The geometry comes from
 BaroqueFlute; the flute plays near the minima of the input impedance seen
 from the blow hole, which is the parallel of the cork cavity and of the
 body with its tone holes, in series with the blow hole chimney.
@@ -11,6 +11,8 @@ import math
 import os
 import sys
 from pathlib import Path
+
+FLUTE_PATH = Path(__file__).resolve().parent.parent / 'flute.py'
 
 TEMPERATURE = 25
 REFERENCE_PITCH = 440
@@ -26,6 +28,9 @@ MAX_FREQUENCY = 3500
 FREQUENCY_STEP = 1
 
 RESONANCES = 3
+
+SEARCH_SEMITONES = 3
+SEARCH_STEP_CENTS = 2
 
 NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
@@ -206,6 +211,50 @@ class Model:
         return found
 
 
+    def played(self, open_holes, target):
+        """Resonance nearest the target frequency and its depth, or None.
+
+        The depth is how far, in natural log of |Z|, the minimum sits below
+        the lower of its two neighbouring maxima: deep minima speak easily,
+        shallow ones barely sound. The neighbours are searched up to twice
+        as far as the minimum itself.
+        """
+        steps = 2 * SEARCH_SEMITONES * 100 // SEARCH_STEP_CENTS
+        frequencies = [target * 2 ** (i * SEARCH_STEP_CENTS / 1200) for i in range(-steps, steps + 1)]
+        magnitudes = [math.log(abs(self.input_impedance(f, open_holes))) for f in frequencies]
+
+        minima = [
+            i for i in range(1, len(frequencies) - 1)
+            if magnitudes[i] < magnitudes[i - 1] and magnitudes[i] < magnitudes[i + 1]
+            and abs(i - steps) * SEARCH_STEP_CENTS <= SEARCH_SEMITONES * 100
+        ]
+        if not minima:
+            return None
+
+        best = min(minima, key=lambda i: abs(i - steps))
+
+        a, b, c = magnitudes[best - 1:best + 2]
+        offset = 0.5 * (a - c) / (a - 2*b + c)
+        frequency = target * 2 ** ((best - steps + offset) * SEARCH_STEP_CENTS / 1200)
+
+        left = best
+        while left > 0 and magnitudes[left - 1] >= magnitudes[left]:
+            left -= 1
+
+        right = best
+        while right < len(magnitudes) - 1 and magnitudes[right + 1] >= magnitudes[right]:
+            right += 1
+
+        return frequency, min(magnitudes[left], magnitudes[right]) - b
+
+
+def note_frequency(name):
+    note, octave = name[:-1], int(name[-1])
+    midi = 12 * (octave + 1) + NOTE_NAMES.index(note)
+
+    return REFERENCE_PITCH * 2 ** ((midi - 69) / 12)
+
+
 def note(frequency):
     midi = 69 + 12 * math.log2(frequency / REFERENCE_PITCH)
     nearest = round(midi)
@@ -214,7 +263,7 @@ def note(frequency):
 
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else Path(__file__).with_name('flute.py')
+    path = sys.argv[1] if len(sys.argv) > 1 else FLUTE_PATH
     model = Model(load_flute(path))
 
     print(f'Reference A4 = {REFERENCE_PITCH} Hz, {TEMPERATURE} C, lip coverage {LIP_COVERAGE:.0%}')
