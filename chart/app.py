@@ -1,6 +1,6 @@
 """Serve a printable fingering chart with the pitch the model predicts.
 
-Run with `python server/app.py [path/to/flute.py]` and open http://localhost:5000.
+Run with `python chart/app.py [path/to/flute.py]` and open http://localhost:5000.
 The chart is computed again whenever flute.py changes.
 """
 
