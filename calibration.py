@@ -13,22 +13,30 @@ BaroqueFlute = namespace['BaroqueFlute']
 class Calibration:
     SPACING = 6
 
-    TAB_LENGTH = 16
+    DOT_PITCH = 3
+
+    TAB_LENGTH = 24
     TAB_PIVOT_X = 3
+    TAB_DOTS_X = 18
 
     PLATE_WALL = 2
+    PLATE_DOT_ROW = 4
     PLATE_THICKNESS = 3
 
     BLOCK_FLOOR = 2
-    BLOCK_LENGTH = 10
+    BLOCK_LENGTH = 16
     BLOCK_HEIGHT = 12
     BLOCK_PIVOT_HEIGHT = 8
 
-    TENON_STUB_LENGTH = 5
+    TENON_LENGTH = 40
+
+    SOCKET_LENGTH = 40
 
     SLOT_CLEARANCES = (0.2, 0.3, 0.4)
     JOINT_CLEARANCES = (0.02, 0.05, 0.08)
     MAGNET_CLEARANCES = (0.05, 0.1, 0.15)
+    KEY_PIVOT_CLEARANCES = (0.1, 0.2, 0.3)
+    HINGE_PIVOT_CLEARANCES = (0.1, 0.2, 0.3)
 
     def __init__(self):
         self.flute = BaroqueFlute()
@@ -36,38 +44,65 @@ class Calibration:
     def variant(self, **constants):
         return type('Variant', (BaroqueFlute,), constants)()
 
+    def pivot_variant(self, part, clearance):
+        return self.variant(**{f'{self.flute.pivot.name}_{part}_CLEARANCE': clearance})
+
+    def dots(self, piece, count, origin, step, normal):
+        flute = self.flute
+
+        overshoot = 1
+
+        radius = flute.MARK_DOT_DIAMETER/2 * (flute.MARK_DEPTH + overshoot) / flute.MARK_DEPTH
+
+        origin = cq.Vector(*origin)
+        normal = cq.Vector(*normal)
+        step = cq.Vector(*step)
+
+        for index in range(count):
+            center = origin + step * (index - (count - 1) / 2)
+
+            piece = piece.cut(cq.Solid.makeCone(0, radius, flute.MARK_DEPTH + overshoot, center - normal * flute.MARK_DEPTH, normal))
+
+        return piece
+
     def socket(self, index, clearance):
         flute = self.variant(JOINT_CLEARANCE=clearance)
 
-        socket = flute.socket(flute.JOINT_LENGTH/2, bonded_below=True, marked=False)
+        z = self.SOCKET_LENGTH - flute.JOINT_LENGTH/2
+
+        stub = flute.pipe(flute.outer_radius, flute.inner_radius, z)
+
+        socket = flute.socket(z, bonded_below=True, marked=False).union(stub)
 
         for dot in range(index + 1):
-            socket = socket.cut(flute.alignment_dot(flute.JOINT_LENGTH - flute.MARK_DOT_DISTANCE - dot * flute.MARK_DOT_DIAMETER * 2))
+            socket = socket.cut(flute.alignment_dot(z + flute.JOINT_LENGTH/2 - flute.MARK_DOT_DISTANCE - dot * flute.MARK_DOT_DIAMETER * 2))
 
         return socket
 
     def tenon(self):
         flute = self.flute
 
-        stub = flute.pipe(flute.outer_radius, flute.inner_radius, flute.JOINT_LENGTH/2 + self.TENON_STUB_LENGTH)
+        stub = flute.pipe(flute.outer_radius, flute.inner_radius, self.TENON_LENGTH)
 
         return flute.shape_tenon(stub, 0, piece_above=True, marked=False)
 
     def magnet_plate(self):
         pitch = self.flute.MAGNET_DIAMETER + 2 * self.PLATE_WALL
 
-        plate = cq.Workplane('XY').box(pitch * len(self.MAGNET_CLEARANCES), pitch, self.PLATE_THICKNESS, centered=(False, False, False))
+        plate = cq.Workplane('XY').box(pitch * len(self.MAGNET_CLEARANCES), pitch + self.PLATE_DOT_ROW, self.PLATE_THICKNESS, centered=(False, False, False))
 
         for index, clearance in enumerate(self.MAGNET_CLEARANCES):
             flute = self.variant(MAGNET_POCKET_CLEARANCE=clearance)
 
+            x = pitch * (index + 0.5)
+
             pocket = (
                 flute.magnet_pocket(0)
                 .rotate((0, 0, 0), (0, 1, 0), 90)
-                .translate((pitch * (index + 0.5) - flute.MAGNET_DISTANCE_FROM_PIVOT, pitch/2, self.PLATE_THICKNESS))
+                .translate((x - flute.MAGNET_DISTANCE_FROM_PIVOT, pitch/2, self.PLATE_THICKNESS))
             )
 
-            plate = plate.cut(pocket)
+            plate = self.dots(plate.cut(pocket), index + 1, (x, pitch + self.PLATE_DOT_ROW/2 - self.PLATE_WALL/2, self.PLATE_THICKNESS), (self.DOT_PITCH, 0, 0), (0, 0, 1))
 
         return plate
 
@@ -80,30 +115,39 @@ class Calibration:
 
         block = cq.Workplane('XY').box(self.BLOCK_LENGTH, depth, self.BLOCK_HEIGHT, centered=(False, False, False))
 
-        y = self.PLATE_WALL
+        y = 0
 
-        for width in widths:
+        for index, width in enumerate(widths):
             slot = (
                 cq.Workplane('XY')
                 .box(self.BLOCK_LENGTH, width, self.BLOCK_HEIGHT - self.BLOCK_FLOOR, centered=(False, False, False))
-                .translate((0, y, self.BLOCK_FLOOR))
+                .translate((0, y + self.PLATE_WALL, self.BLOCK_FLOOR))
             )
 
-            block = block.cut(slot)
+            block = self.dots(block.cut(slot), index + 1, (self.BLOCK_LENGTH/2, y + self.PLATE_WALL/2, self.BLOCK_HEIGHT), (self.DOT_PITCH, 0, 0), (0, 0, 1))
 
             y += width + self.PLATE_WALL
 
-        pivot = (
-            cq.Workplane('XZ')
-            .circle(flute.hinge_pivot_hole_radius)
-            .extrude(-depth)
-            .translate((self.BLOCK_LENGTH/2, 0, self.BLOCK_PIVOT_HEIGHT))
-        )
+        hole_pitch = self.BLOCK_LENGTH / (len(self.HINGE_PIVOT_CLEARANCES) + 1)
 
-        return block.cut(pivot)
+        for index, clearance in enumerate(self.HINGE_PIVOT_CLEARANCES):
+            x = hole_pitch * (index + 1)
 
-    def key_tab(self):
-        flute = self.flute
+            pivot = (
+                cq.Workplane('XZ')
+                .circle(self.pivot_variant('HINGE', clearance).hinge_pivot_hole_radius)
+                .extrude(-depth)
+                .translate((x, 0, self.BLOCK_PIVOT_HEIGHT))
+            )
+
+            block = self.dots(block.cut(pivot), index + 1, (x, 0, (self.BLOCK_PIVOT_HEIGHT + self.BLOCK_FLOOR) / 2 - 1), (0, 0, -2), (0, -1, 0))
+
+        return block
+
+    def key_tab(self, index):
+        flute = self.pivot_variant('KEY', self.KEY_PIVOT_CLEARANCES[index])
+
+        magnet = self.variant(MAGNET_POCKET_CLEARANCE=self.MAGNET_CLEARANCES[index])
 
         tab = cq.Workplane('XY').box(self.TAB_LENGTH, flute.KEY_WIDTH, flute.KEY_THICKNESS, centered=(False, False, False))
 
@@ -115,29 +159,41 @@ class Calibration:
         )
 
         pocket = (
-            flute.magnet_pocket(0)
+            magnet.magnet_pocket(0)
             .rotate((0, 0, 0), (0, 1, 0), 90)
             .translate((self.TAB_PIVOT_X, flute.KEY_WIDTH/2, flute.KEY_THICKNESS))
         )
 
-        return tab.cut(pivot).cut(pocket)
+        tab = tab.cut(pivot).cut(pocket)
+
+        return self.dots(tab, index + 1, (self.TAB_DOTS_X, flute.KEY_WIDTH/2, flute.KEY_THICKNESS), (self.DOT_PITCH, 0, 0), (0, 0, 1))
 
     def pieces(self):
         rings = [self.socket(index, clearance) for index, clearance in enumerate(self.JOINT_CLEARANCES)] + [self.tenon()]
 
         pitch = 2 * self.flute.socket_outer_radius + self.SPACING
 
-        pieces = [ring.translate((pitch * index, 0, 0)) for index, ring in enumerate(rings)]
-
         row = self.flute.socket_outer_radius + self.SPACING
 
-        pieces.append(self.magnet_plate().translate((0, row, 0)))
-        pieces.append(self.hinge_block().translate((pitch, row, 0)))
-        pieces.append(self.key_tab().translate((2 * pitch, row, 0)))
+        tab_pitch = self.flute.KEY_WIDTH + self.SPACING
 
-        return pieces
+        body = [ring.translate((pitch * index, 0, 0)) for index, ring in enumerate(rings)]
 
+        body.append(self.hinge_block().translate((pitch, row, 0)))
+
+        key = [self.magnet_plate().translate((0, row, 0))]
+
+        key += [self.key_tab(index).translate((2 * pitch, row + tab_pitch * index, 0)) for index in range(len(self.KEY_PIVOT_CLEARANCES))]
+
+        return body, key
+
+GREEN = 'hsl(120, 100%, 45%)'
 YELLOW = 'hsl(55, 100%, 50%)'
 
-for piece in Calibration().pieces():
+body, key = Calibration().pieces()
+
+for piece in body:
+    show_object(piece, GREEN)
+
+for piece in key:
     show_object(piece, YELLOW)
