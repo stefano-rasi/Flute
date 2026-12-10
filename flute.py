@@ -19,7 +19,7 @@ class BaroqueFlute:
 
     WALL_THICKNESS = 1.5
 
-    CORK_DISTANCE = 23
+    CORK_DISTANCE = 25
     CORK_THICKNESS = 2
 
     JOINT_LENGTH = 20
@@ -59,16 +59,17 @@ class BaroqueFlute:
     PAD_KEY_SLOT_CLEARANCE = 1
 
     LENGTH_ABOVE_BLOW_HOLE = 70
-    LENGTH_BELOW_BLOW_HOLE = 519.4
+    LENGTH_BELOW_BLOW_HOLE = 513.4
 
     BLOW_HOLE_DIAMETER = 8
     BLOW_HOLE_RING_WIDTH = 25
     BLOW_HOLE_CHIMNEY_HEIGHT = 3
 
     TONE_HOLE_DIAMETER = 6
-    TONE_HOLE_POSITIONS = (221.3, 256.6, 292.0, 336.0, 371.1, 406.4, 453.7)
-    TONE_HOLE_INNER_DIAMETERS = (8.0, 8.0, 5.8, 3.5, 8.0, 3.7, 6.0)
+    TONE_HOLE_POSITIONS = (220.3, 254.9, 289.6, 333.6, 367.5, 402.1, 455.0)
+    TONE_HOLE_INNER_DIAMETERS = (8.0, 8.0, 5.8, 3.7, 8.0, 3.7, 6.0)
 
+    HEAD_TOP_DIAMETER = 17
     HEAD_JOINT_FROM_BLOW_HOLE = 130
 
     SPRING_LENGTH = 8
@@ -126,6 +127,13 @@ class BaroqueFlute:
     def z(self, position_from_blow_hole):
         return self.LENGTH_ABOVE_BLOW_HOLE + position_from_blow_hole
 
+    def bore_radius(self, position_from_blow_hole):
+        """Bore radius: a parabola in the head joint from HEAD_TOP_DIAMETER at its top to BORE_DIAMETER, then cylindrical."""
+        start = self.HEAD_JOINT_FROM_BLOW_HOLE
+        share = max(start - position_from_blow_hole, 0) / (start + self.LENGTH_ABOVE_BLOW_HOLE)
+
+        return self.inner_radius - (self.inner_radius - self.HEAD_TOP_DIAMETER/2) * share**2
+
     def pipe(self, outer_radius, inner_radius, height):
         return cq.Workplane('XY').circle(outer_radius).circle(inner_radius).extrude(height)
 
@@ -177,7 +185,13 @@ class BaroqueFlute:
 
     @cached_property
     def tube(self):
-        tube = self.pipe(self.outer_radius, self.inner_radius, self.length)
+        bore_profile = [(0, 0)] + [
+            (self.bore_radius(position), self.z(position))
+            for position in range(-self.LENGTH_ABOVE_BLOW_HOLE, self.HEAD_JOINT_FROM_BLOW_HOLE + 1, 2)
+        ] + [(self.inner_radius, self.length), (0, self.length)]
+
+        bore = cq.Workplane('XZ').polyline(bore_profile).close().revolve(360, (0, 0, 0), (0, 1, 0))
+        tube = cq.Workplane('XY').circle(self.outer_radius).extrude(self.length).cut(bore)
 
         tube = tube.union(self.blow_hole_ring()).cut(self.hole(self.BLOW_HOLE_DIAMETER, self.z(0), self.blow_hole_top))
 
