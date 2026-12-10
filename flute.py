@@ -39,12 +39,15 @@ class BaroqueFlute:
     KEY_PIVOT_OFFSET = 4
     KEY_PROFILE_FILE = Path(__file__).with_name('key.dxf')
     KEY_ANGLE_DEGREES = 6
+    KEY_STOP_DIAMETER = 4
+    KEY_STOP_DISTANCE = 13
+    KEY_TRAVEL_DEGREES = 8
 
     MARK_DEPTH = 0.5
-    MARK_WIDTH = 0.8
+    MARK_WIDTH = 1
     MARK_LENGTH = 4
     MARK_DOT_DIAMETER = 1.5
-    MARK_DOT_DISTANCE = 4
+    MARK_DOT_DISTANCE = 3
     MARK_ANGLE_DEGREES = 180
 
     SPLIT_HOLE = 5
@@ -429,6 +432,20 @@ class BaroqueFlute:
 
         return foot
 
+    def key_stop(self):
+        angle = math.radians(self.KEY_ANGLE_DEGREES - self.KEY_TRAVEL_DEGREES)
+
+        center = -self.KEY_STOP_DISTANCE
+        contact = center - self.KEY_STOP_DIAMETER/2
+        bottom = (self.outer_radius - self.key_pivot_radius + contact * math.sin(angle)) / math.cos(angle)
+
+        return (
+            cq.Workplane('YZ')
+            .circle(self.KEY_STOP_DIAMETER/2)
+            .extrude(-self.KEY_THICKNESS/2 - bottom + 1)
+            .translate((bottom, 0, center))
+        )
+
     def key(self):
         spring = (
             cq.Workplane('XZ')
@@ -454,6 +471,7 @@ class BaroqueFlute:
             .translate((0, self.KEY_LENGTH/2, -self.KEY_THICKNESS/2))
             .rotate((0, 0, 0), (0, 0, 1), 90)
             .rotate((0, 0, 0), (0, 1, 0), 90)
+            .union(self.key_stop())
             .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.key_pivot_hole_radius))
         )
 
