@@ -34,19 +34,18 @@ class KraftCase:
         plan, wall = self.plan, self.tube.TUBE_WALL
 
         return (
-            cq.Workplane('XY').circle(plan.outer/2).extrude(plan.length + wall)
-            .cut(cq.Workplane('XY').circle(plan.inner/2).extrude(plan.length).translate((0, 0, wall)))
+            cq.Workplane('XY').circle(plan.outer/2).extrude(plan.rim)
+            .cut(cq.Workplane('XY').circle(plan.inner/2).extrude(plan.rim - wall).translate((0, 0, wall)))
         )
 
     def lid(self):
         plan, wall = self.plan, self.tube.TUBE_WALL
         inner = plan.outer/2 + self.LID_CLEARANCE
-        top = wall + plan.length + wall
 
         return (
             cq.Workplane('XY').circle(inner + wall).extrude(self.LID_HEIGHT)
             .cut(cq.Workplane('XY').circle(inner).extrude(self.LID_HEIGHT - wall))
-            .translate((0, 0, top - self.LID_HEIGHT))
+            .translate((0, 0, plan.lid_top - self.LID_HEIGHT))
         )
 
     def label(self):
@@ -54,7 +53,8 @@ class KraftCase:
         plan, wall = self.plan, self.tube.TUBE_WALL
         height = self.tube.LABEL_HEIGHT
         radius = plan.outer/2
-        bottom = wall + (plan.length - self.LID_HEIGHT - height) / 2
+        # Halfway down what the lid leaves bare
+        bottom = (plan.lid_top - self.LID_HEIGHT - height) / 2
 
         band = (
             cq.Workplane('XY').circle(radius + self.LABEL_THICKNESS).circle(radius).extrude(height)
@@ -90,35 +90,37 @@ class KraftCase:
         for shape in holes:
             disc = disc.cut(cq.Workplane('XY').polyline(list(shape.exterior.coords)[:-1]).close().extrude(thickness))
 
-        return disc.translate((0, 0, tube.TUBE_WALL + bottom))
+        return disc.translate((0, 0, bottom))
 
     def discs(self):
-        plan, tube = self.plan, self.tube
-        board = tube.BOARD_THICKNESS
-        everything = range(len(plan.names))
+        """Every group of equal layers of both piles."""
+        plan, board = self.plan, self.tube.BOARD_THICKNESS
+        discs = []
 
         def placed(shapes, indices):
             return [move(shapes[index], plan.places[index]) for index in indices]
 
-        return [
-            self.disc([], 1, 0),
-            self.disc(placed(plan.pockets, everything), tube.POCKET_LAYERS, board),
-            self.disc(placed(plan.footprints, plan.long), tube.MIDDLE_LAYERS, plan.middle_bottom),
-            self.disc([], 1, plan.top_bottom),
-        ]
+        for pile in (plan.bottom, plan.shelf):
+            bottom = pile.bottom
+            for count, standing in pile.groups:
+                holes = placed(plan.pockets, standing) + placed(plan.footprints, pile.through)
+                discs.append(self.disc(holes, count, bottom))
+                bottom += count * board
+
+        return discs
 
     def pieces(self):
-        """Every piece standing on the bottom disc in its pocket, as its solids."""
+        """Every piece standing in its pocket, as its solids."""
         plan, tube = self.plan, self.tube
         pieces = []
 
-        for solids, flipped, (turn, x, y) in zip(plan.solids, plan.flipped, plan.places):
+        for index, (solids, flipped, (turn, x, y)) in enumerate(zip(plan.solids, plan.flipped, plan.places)):
             if flipped:
                 solids = [solid.rotate(cq.Vector(0, 0, 0), cq.Vector(1, 0, 0), 180) for solid in solids]
 
             lowest = cq.Compound.makeCompound(solids).BoundingBox().zmin
             pieces.append([
-                solid.translate(cq.Vector(0, 0, tube.TUBE_WALL + tube.BOARD_THICKNESS - lowest))
+                solid.translate(cq.Vector(0, 0, plan.floors[index] - lowest))
                 .rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), turn)
                 .translate(cq.Vector(x, y, 0))
                 for solid in solids

@@ -2,17 +2,20 @@
 
 Run with `python kraft/tube.py`. The pieces come from BaroqueFlute, so the
 case follows any change to the flute. The pieces stand side by side in a
-round kraft tube with a telescopic lid. Cardboard discs hold them:
+round kraft tube with a telescopic lid, all ending at the same height and
+sticking out of the tube, so the whole flute is at hand once the lid is off.
+Two piles of cardboard discs hold them:
 
-- solid.svg: the bottom and the top disc.
-- pockets.svg: the layers glued on the bottom disc, with a pocket for the
-  lower end of every piece.
-- middle.svg: the layers that rest on the short pieces and keep the long
-  ones upright, so nothing rattles.
+- bottom-*.svg: the pile on the bottom of the tube, with a pocket for the
+  lower end of every long piece.
+- shelf-*.svg: the pile glued inside the tube halfway up, with a pocket for
+  every short piece and a hole the long ones go through.
 - label.svg: the band wrapped around the tube. Black lines are cuts, red
   ones are engraved.
 
-It prints the tube to buy and how many times to cut every file.
+A shorter piece gets a shallower pocket, so it stands higher. The files are
+numbered from the bottom of their pile; the script prints how many times to
+cut each one and the tube to buy.
 """
 
 import math
@@ -31,6 +34,8 @@ OUTPUT_DIR = Path(__file__).resolve().parent
 
 class KraftTube:
     TUBE_WALL = 2
+    # Room between the pieces and the lid: less than a pocket, so no piece
+    # can come out of its own
     TUBE_CLEARANCE = 3
     TUBE_DIAMETERS = (50, 60, 63, 70, 76, 80, 90, 100)
 
@@ -44,10 +49,10 @@ class KraftTube:
     LABEL_FONT_SIZE = 34
 
     PIECE_SPACING = 2
+    PIECE_PROTRUSION = 25
 
     DISC_CLEARANCE = 1
 
-    MIDDLE_LAYERS = 2
     POCKET_LAYERS = 5
     POCKET_CLEARANCE = 0.5
 
@@ -94,9 +99,16 @@ class KraftTube:
 
         return Polygon(shape.exterior)
 
-    def pocket(self, solids):
-        """The outline of the end the piece stands on, and whether that end is
-        the top of the piece in the flute.
+    def pocket(self, solids, flipped, depth):
+        """The outline of the end the piece stands on, as deep as its pocket."""
+        bounds = cq.Compound.makeCompound(solids).BoundingBox()
+
+        if flipped:
+            return self.footprint(solids, bounds.zmax - depth, bounds.zmax)
+        return self.footprint(solids, bounds.zmin, bounds.zmin + depth)
+
+    def flipped(self, solids):
+        """Whether the piece stands on the end that is its top in the flute.
 
         The piece stands on an end of its body, the first solid, that nothing
         sticks out of, or it would rest on the key; the narrower one if both
@@ -104,17 +116,40 @@ class KraftTube:
         """
         bounds = cq.Compound.makeCompound(solids).BoundingBox()
         body = solids[0].BoundingBox()
-        depth = self.POCKET_LAYERS * self.BOARD_THICKNESS
-
-        low = self.footprint(solids, bounds.zmin, bounds.zmin + depth)
-        high = self.footprint(solids, bounds.zmax - depth, bounds.zmax)
 
         low_free = bounds.zmin >= body.zmin - self.FOOTPRINT_TOLERANCE
         high_free = bounds.zmax <= body.zmax + self.FOOTPRINT_TOLERANCE
 
         if low_free != high_free:
-            return (low, False) if low_free else (high, True)
-        return (low, False) if low.area <= high.area else (high, True)
+            return high_free
+
+        depth = self.POCKET_LAYERS * self.BOARD_THICKNESS
+        return self.pocket(solids, True, depth).area < self.pocket(solids, False, depth).area
+
+    def pile(self, depths, through, bottom):
+        """A pile of discs glued together, its lowest face at bottom.
+
+        depths gives how many layers deep the pocket of every piece standing
+        in the pile is; the pieces in through go through all of it. The
+        lowest layer has no pocket. Returns its groups of equal layers from
+        the bottom, as (count, standing pieces), and the height every
+        standing piece stands at.
+        """
+        board = self.BOARD_THICKNESS
+        count = max(depths.values()) + 1
+        groups = []
+
+        for layer in range(count):
+            standing = sorted(index for index, depth in depths.items() if layer >= count - depth)
+            if groups and groups[-1][1] == standing:
+                groups[-1][0] += 1
+            else:
+                groups.append([1, standing])
+
+        return SimpleNamespace(
+            bottom=bottom, top=bottom + count * board, groups=groups, through=list(through),
+            floors={index: bottom + (count - depth) * board for index, depth in depths.items()},
+        )
 
     def layout(self, footprints):
         """Put the pieces on a ring, as close as they go without touching.
@@ -159,16 +194,14 @@ class KraftTube:
     def plan(self):
         """Measure the pieces and lay out the case. Returns None if no tube
         in TUBE_DIAMETERS is wide enough."""
-        plan = SimpleNamespace(names=[], solids=[], footprints=[], pockets=[], flipped=[], heights=[])
+        plan = SimpleNamespace(names=[], solids=[], footprints=[], flipped=[], heights=[])
 
         for name, solids in self.pieces:
             solids = [solid.val() if hasattr(solid, 'val') else solid for solid in solids]
-            pocket, flipped = self.pocket(solids)
             plan.names.append(name)
             plan.solids.append(solids)
             plan.footprints.append(self.footprint(solids))
-            plan.pockets.append(pocket)
-            plan.flipped.append(flipped)
+            plan.flipped.append(self.flipped(solids))
             plan.heights.append(cq.Compound.makeCompound(solids).BoundingBox().zlen)
 
         plan.places, plan.needed = self.layout(plan.footprints)
@@ -182,18 +215,34 @@ class KraftTube:
         plan.outer = plan.inner + 2 * self.TUBE_WALL
         plan.disc = plan.inner - self.DISC_CLEARANCE
 
-        # The middle disc rests on the tallest of the short pieces: the long
-        # ones go through it. The biggest jump in height splits the two groups.
-        heights = plan.heights
+        # The long pieces stand on the bottom, the short ones on the shelf: the
+        # biggest jump in height splits the two groups
+        heights, board = plan.heights, self.BOARD_THICKNESS
         plan.order = sorted(range(len(heights)), key=lambda index: heights[index])
         jumps = [heights[plan.order[i + 1]] - heights[plan.order[i]] for i in range(len(heights) - 1)]
         split = jumps.index(max(jumps)) + 1
         plan.short, plan.long = plan.order[:split], plan.order[split:]
 
-        board = self.BOARD_THICKNESS
-        plan.middle_bottom = board + max(heights[index] for index in plan.short)
-        plan.top_bottom = board + max(heights)
-        plan.length = plan.top_bottom + board + self.TUBE_CLEARANCE
+        def depths(indices):
+            # A taller piece sinks deeper, so all of them end level
+            lowest = min(heights[index] for index in indices)
+            return {index: self.POCKET_LAYERS + round((heights[index] - lowest) / board) for index in indices}
+
+        short, long = depths(plan.short), depths(plan.long)
+        plan.bottom = self.pile(long, [], self.TUBE_WALL)
+        plan.top = max(plan.bottom.floors[index] + heights[index] for index in plan.long)
+
+        shelf = self.pile(short, plan.long, 0)
+        lift = plan.top - max(shelf.floors[index] + heights[index] for index in plan.short)
+        plan.shelf = self.pile(short, plan.long, lift)
+
+        plan.floors = {**plan.bottom.floors, **plan.shelf.floors}
+        plan.pockets = [
+            self.pocket(plan.solids[index], plan.flipped[index], {**short, **long}[index] * board)
+            for index in range(len(heights))
+        ]
+        plan.rim = plan.top - self.PIECE_PROTRUSION
+        plan.lid_top = plan.top + self.TUBE_CLEARANCE + self.TUBE_WALL
 
         return plan
 
@@ -209,12 +258,16 @@ class KraftTube:
         def placed(shapes, indices):
             return [translate(move(shapes[index], plan.places[index]), disc/2, disc/2) for index in indices]
 
-        everything = range(len(plan.names))
-        write_svg(OUTPUT_DIR / 'solid.svg', disc, disc, [svg_shape(outline, self.COLOR_CUT)])
-        write_svg(OUTPUT_DIR / 'pockets.svg', disc, disc,
-                  [svg_shape(shape, self.COLOR_CUT) for shape in [outline, *placed(plan.pockets, everything)]])
-        write_svg(OUTPUT_DIR / 'middle.svg', disc, disc,
-                  [svg_shape(shape, self.COLOR_CUT) for shape in [outline, *placed(plan.footprints, plan.long)]])
+        for path in [*OUTPUT_DIR.glob('bottom-*.svg'), *OUTPUT_DIR.glob('shelf-*.svg')]:
+            path.unlink()
+
+        cuts = []
+        for name, pile in (('bottom', plan.bottom), ('shelf', plan.shelf)):
+            for number, (count, standing) in enumerate(pile.groups, 1):
+                holes = placed(plan.pockets, standing) + placed(plan.footprints, pile.through)
+                write_svg(OUTPUT_DIR / f'{name}-{number}.svg', disc, disc,
+                          [svg_shape(shape, self.COLOR_CUT) for shape in [outline, *holes]])
+                cuts.append(f'  {name}-{number}.svg: cut {count}')
 
         around = math.pi * plan.outer + self.LABEL_OVERLAP
         band = Polygon([(0, 0), (around, 0), (around, self.LABEL_HEIGHT), (0, self.LABEL_HEIGHT)])
@@ -225,18 +278,17 @@ class KraftTube:
                 f'dominant-baseline="middle" fill="{self.COLOR_ENGRAVE}">{self.LABEL_TEXT}</text>')
         write_svg(OUTPUT_DIR / 'label.svg', around, self.LABEL_HEIGHT, [svg_shape(band, self.COLOR_CUT), text])
 
-        print(f'Tube: {plan.inner} mm inside (the pieces need {plan.needed:.1f}), {plan.length:.0f} mm long inside the lid')
-        print(f'Discs: {disc:.0f} mm, board {board} mm')
-        print(f'  solid.svg: cut 2 (bottom and top)')
-        print(f'  pockets.svg: cut {self.POCKET_LAYERS}, glued on the bottom disc ({self.POCKET_LAYERS * board} mm deep)')
-        print(f'  middle.svg: cut {self.MIDDLE_LAYERS}, glued together, '
-              f'resting {plan.middle_bottom - board:.0f} mm above the bottom disc')
+        wall = self.TUBE_WALL
+        print(f'Tube: {plan.inner} mm inside (the pieces need {plan.needed:.1f}), {plan.rim - wall:.0f} mm deep')
+        print(f'Discs: {disc:.0f} mm, board {board} mm, glued in piles numbered from the bottom')
+        print('\n'.join(cuts))
+        print(f'  the shelf is glued {plan.shelf.bottom - wall:.0f} mm above the bottom of the tube')
         print(f'Label: {around:.0f} x {self.LABEL_HEIGHT} mm')
 
-        tallest = max(plan.heights)
         for index in plan.order[::-1]:
-            room = (plan.middle_bottom - board if index in plan.short else tallest) - plan.heights[index]
-            print(f'  {plan.names[index]}: {plan.heights[index]:.1f} mm high, {room:.1f} mm of play')
+            end = plan.floors[index] + plan.heights[index]
+            print(f'  {plan.names[index]}: {plan.heights[index]:.1f} mm high, '
+                  f'sticks out {end - plan.rim:.1f} mm')
 
 
 def move(shape, place):
