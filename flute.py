@@ -1,7 +1,6 @@
 import math
 
 from enum import Enum, auto
-from pathlib import Path
 from functools import cached_property
 
 import cadquery as cq
@@ -37,11 +36,13 @@ class BaroqueFlute:
     KEY_LENGTH = 40
     KEY_THICKNESS = 4
     KEY_PIVOT_OFFSET = 4
-    KEY_PROFILE_FILE = Path(__file__).with_name('key.dxf')
+    KEY_PADDLE_FLARE = 6
     KEY_ANGLE_DEGREES = 6
     KEY_STOP_DIAMETER = 4
     KEY_STOP_DISTANCE = 13
+    KEY_PADDLE_RADIUS = 5
     KEY_TRAVEL_DEGREES = 8
+    KEY_PADDLE_DISTANCE = 17
 
     MARK_DEPTH = 0.5
     MARK_WIDTH = 1
@@ -432,6 +433,31 @@ class BaroqueFlute:
 
         return foot
 
+    def key_profile(self):
+        half_width = self.KEY_WIDTH/2
+
+        flare_start = self.KEY_PADDLE_FLARE - self.KEY_PADDLE_DISTANCE
+
+        distance = math.hypot(half_width, self.KEY_PADDLE_FLARE)
+
+        angle = math.atan2(self.KEY_PADDLE_FLARE, half_width) - math.acos(self.KEY_PADDLE_RADIUS / distance)
+
+        tangent_x = self.KEY_PADDLE_RADIUS * math.cos(angle)
+        tangent_y = self.KEY_PADDLE_RADIUS * math.sin(angle) - self.KEY_PADDLE_DISTANCE
+
+        tip = -self.KEY_PADDLE_DISTANCE - self.KEY_PADDLE_RADIUS
+
+        return (
+            cq.Workplane('XY')
+            .moveTo(-half_width, self.KEY_LENGTH/2)
+            .lineTo(half_width, self.KEY_LENGTH/2)
+            .lineTo(half_width, flare_start)
+            .lineTo(tangent_x, tangent_y)
+            .threePointArc((0, tip), (-tangent_x, tangent_y))
+            .lineTo(-half_width, flare_start)
+            .close()
+        )
+
     def key_stop(self):
         angle = math.radians(self.KEY_ANGLE_DEGREES - self.KEY_TRAVEL_DEGREES)
 
@@ -463,12 +489,9 @@ class BaroqueFlute:
         )
 
         shaft = (
-            cq.importers.importDXF(self.KEY_PROFILE_FILE)
-            .wires()
-            .toPending()
-            .mirrorY()
+            self.key_profile()
             .extrude(self.KEY_THICKNESS)
-            .translate((0, self.KEY_LENGTH/2, -self.KEY_THICKNESS/2))
+            .translate((0, 0, -self.KEY_THICKNESS/2))
             .rotate((0, 0, 0), (0, 0, 1), 90)
             .rotate((0, 0, 0), (0, 1, 0), 90)
             .union(self.key_stop())
