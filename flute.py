@@ -28,7 +28,7 @@ class BaroqueFlute:
 
     JOINT_LENGTH = 20
     JOINT_THICKNESS = 1.5
-    JOINT_CLEARANCE = 0.05
+    JOINT_CLEARANCE = 0.1
 
     FOOT_JOINT_MARGIN = 5
 
@@ -109,7 +109,7 @@ class BaroqueFlute:
     ENGRAVING_VERSION_FONT_SIZE = 4
 
     PAD_RADIUS = 6.5
-    PAD_SEAT_WALL = 1
+    PAD_SEAT_WALL = 1.5
     PAD_SEAT_DEPTH = 2
     PAD_SEAT_HEIGHT = 1
     PAD_PLUG_LENGTH = 1.2
