@@ -82,8 +82,10 @@ def changes(fingering, other):
 
 
 def spectra(model):
-    """Impedance minima of every fingering."""
-    return {fingering: model.minima(open_holes(fingering)) for fingering in ALL}
+    """Impedance minima of every fingering, and of the chart ones that half cover a split hole."""
+    charted = [fingering for _, options in CHART for fingering in options if fingering not in ALL]
+
+    return {fingering: model.minima(open_holes(fingering)) for fingering in ALL + charted}
 
 
 def rate(minima, name):
@@ -101,7 +103,7 @@ def best(spectra, name, usual):
         return abs(cents) + CHANGE_PENALTY_CENTS * changes(fingering, usual)
 
     candidates = [
-        fingering for fingering in ALL
+        fingering for fingering in spectra
         if (rated := rate(spectra[fingering], name)) and rated[1] >= MIN_DEPTH
     ]
 

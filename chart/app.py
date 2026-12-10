@@ -64,7 +64,7 @@ def chart():
                 'note': name,
                 'kind': 'usual' if index == 0 else 'alternative' if fingering in options else 'model',
                 'best': fingering == best,
-                'holes': [c != '-' for c in fingering[:6]],
+                'holes': [{'-': 'open', 'h': 'half'}.get(c, 'closed') for c in fingering[:6]],
                 'key': fingering.endswith('k'),
                 'text': fingerings.display(fingering),
             }

@@ -56,6 +56,8 @@
   svg.fingering circle { stroke: var(--ink); stroke-width: 1.2; }
   svg.fingering .closed { fill: var(--ink); }
   svg.fingering .open { fill: #fff; }
+  svg.fingering path.half { fill: var(--ink); }
+  svg.fingering line.bridge { stroke: var(--ink); stroke-width: 1; }
 
   .bar { display: inline-block; height: 6px; border-radius: 3px; background: var(--ink); vertical-align: middle; }
   .bar.medium { opacity: .55; }
@@ -81,6 +83,9 @@
     {% else %}
     <span>holes {{ flute.TONE_HOLE_DIAMETER }} mm</span>
     {% endif %}
+    {% if flute.SPLIT_HOLE is defined %}
+    <span>hole {{ flute.SPLIT_HOLE }} split in two</span>
+    {% endif %}
   </div>
 
   <table>
@@ -100,11 +105,17 @@
         <td class="note">{{ row.note }}{% if row.best %} <span class="star">★</span>{% endif %}</td>
         <td>
           <svg class="fingering" width="128" height="16" viewBox="0 0 128 16">
-            {% for closed in row.holes %}
+            {% for state in row.holes %}
             {% set x = 8 + loop.index0 * 15 + (10 if loop.index0 >= 3 else 0) %}
-            <circle cx="{{ x }}" cy="8" r="5.5" class="{{ 'closed' if closed else 'open' }}"/>
+            <circle cx="{{ x }}" cy="8" r="5.5" class="{{ 'closed' if state == 'closed' else 'open' }}"/>
+            {% if state == 'half' %}
+            <path class="half" d="M {{ x - 5.5 }} 8 A 5.5 5.5 0 0 1 {{ x + 5.5 }} 8 Z"/>
+            {% endif %}
+            {% if loop.index == flute.SPLIT_HOLE and state != 'closed' %}
+            <line class="bridge" x1="{{ x - 5.5 }}" y1="8" x2="{{ x + 5.5 }}" y2="8"/>
+            {% endif %}
             {% endfor %}
-            <circle cx="117" cy="8" r="3.5" class="{{ 'closed' if row.key else 'open' }}"/>
+            <circle cx="117" cy="8" r="3.5" class="{{ 'open' if row.key else 'closed' }}"/>
           </svg>
         </td>
         <td class="text">{{ row.text }}</td>
@@ -123,7 +134,11 @@
   </table>
 
   <p class="legend">
-    Filled circles are closed holes, holes 1–6 from the blow hole down; the small circle is the D# key, filled when pressed.
+    Filled circles are closed holes, holes 1–6 from the blow hole down; the small circle is the D# key hole, filled while the key rests closed and empty when it is pressed open.
+    {% if flute.SPLIT_HOLE is defined %}
+    Hole {{ flute.SPLIT_HOLE }} is split in two by a bridge: a half filled circle means only its larger half is
+    covered, leaving the smaller half open.
+    {% endif %}
     Cents are the predicted deviation from equal temperament:
     <span class="good">within {{ in_tune }}</span>,
     <span class="close">within {{ close }}</span>,
