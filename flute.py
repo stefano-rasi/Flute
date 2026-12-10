@@ -469,6 +469,7 @@ class BaroqueFlute:
         slope = math.tan(math.radians(self.PAD_PLUG_HALF_ANGLE_DEGREES))
 
         face_radius = self.keyed_hole_radius + self.PAD_FACE_CLEARANCE * slope
+
         tip_radius = face_radius - self.PAD_PLUG_LENGTH * slope
 
         plug = cq.Solid.makeCone(tip_radius, face_radius, self.PAD_PLUG_LENGTH, cq.Vector(face - self.PAD_PLUG_LENGTH, 0, self.keyed_hole_z), cq.Vector(1, 0, 0))
