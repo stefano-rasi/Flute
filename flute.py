@@ -9,6 +9,13 @@ import cadquery as cq
 class Tenon(Enum):
     FLAT = auto()
     RECESSED = auto()
+    TAPERED = auto()
+
+class Pivot(Enum):
+    # A 1 mm brass wire, bent on both sides of the hinge
+    BRASS = auto()
+    # A piece of 1.75 mm filament pressed into the hinge and cut flush
+    FILAMENT = auto()
 
 class KeyAction(Enum):
     SPRING = auto()
@@ -39,8 +46,6 @@ class BaroqueFlute:
     KEY_PIVOT_OFFSET = 4
     KEY_PROFILE_FILE = Path(__file__).with_name('key.dxf')
     KEY_ANGLE_DEGREES = 6
-    KEY_PIVOT_DIAMETER = 1
-    KEY_PIVOT_CLEARANCE = 0.2
 
     KEYED_HOLE_DIAMETER = 6
 
@@ -48,14 +53,20 @@ class BaroqueFlute:
     HINGE_RADIAL_EXTENT = 7.5
     HINGE_SLOT_CLEARANCE = 0.4
 
+    # The key turns freely on the pivot; the hinge holds a filament pivot
+    # tight, since printed holes come out a little narrower
+    PIVOT_DIAMETERS = {Pivot.BRASS: 1, Pivot.FILAMENT: 1.75}
+    PIVOT_KEY_CLEARANCES = {Pivot.BRASS: 0.2, Pivot.FILAMENT: 0.3}
+    PIVOT_HINGE_CLEARANCES = {Pivot.BRASS: 0.2, Pivot.FILAMENT: 0.1}
+
     BODY_SPLIT_AFTER_HOLE = 3
 
     PAD_RADIUS = 6.5
     PAD_SEAT_WALL = 1
+    PAD_PLUG_TAPER = 0.4
     PAD_SEAT_DEPTH = 2
     PAD_SEAT_HEIGHT = 1
     PAD_PLUG_LENGTH = 1.2
-    PAD_PLUG_CLEARANCE = 0.1
     PAD_KEY_SLOT_CLEARANCE = 1
 
     LENGTH_ABOVE_BLOW_HOLE = 70
@@ -84,14 +95,20 @@ class BaroqueFlute:
     MAGNET_POCKET_CLEARANCE = 0.05
     MAGNET_DISTANCE_FROM_PIVOT = 6.5
 
+    TENON_TAPER = 0.2
     TENON_CHAMFER = 0.5
     TENON_RECESS_DEPTH = 0.3
     TENON_RECESS_TIP_MARGIN = 1.5
     TENON_RECESS_SHOULDER_MARGIN = 1.5
 
-    def __init__(self, key_action=KeyAction.MAGNETS, tenon=Tenon.RECESSED):
+    MARK_WIDTH = 0.8
+    MARK_DEPTH = 0.4
+    MARK_LENGTH = 4
+
+    def __init__(self, key_action=KeyAction.MAGNETS, tenon=Tenon.TAPERED, pivot=Pivot.FILAMENT):
         self.key_action = key_action
         self.tenon = tenon
+        self.pivot = pivot
 
         self.length = self.LENGTH_ABOVE_BLOW_HOLE + self.LENGTH_BELOW_BLOW_HOLE
 
@@ -108,7 +125,8 @@ class BaroqueFlute:
         self.hinge_outer_radius = self.socket_outer_radius + self.HINGE_RADIAL_EXTENT
 
         self.key_pivot_radius = self.socket_outer_radius + self.KEY_PIVOT_OFFSET
-        self.key_pivot_hole_radius = (self.KEY_PIVOT_DIAMETER + self.KEY_PIVOT_CLEARANCE) / 2
+        self.key_pivot_hole_radius = (self.PIVOT_DIAMETERS[pivot] + self.PIVOT_KEY_CLEARANCES[pivot]) / 2
+        self.hinge_pivot_hole_radius = (self.PIVOT_DIAMETERS[pivot] + self.PIVOT_HINGE_CLEARANCES[pivot]) / 2
 
         split = self.BODY_SPLIT_AFTER_HOLE
 
@@ -215,12 +233,47 @@ class BaroqueFlute:
 
         return piece
 
+    def alignment_mark(self, radius, start, end):
+        """A groove on the back of the flute, opposite the holes, from start
+        to end: the grooves of two pieces meet in line when their holes do."""
+        low, high = min(start, end), max(start, end)
+
+        return (
+            cq.Workplane('XY')
+            .box(2 * self.MARK_DEPTH, self.MARK_WIDTH, high - low)
+            .translate((-radius, 0, (low + high) / 2))
+        )
+
     def socket(self, z, bonded_below):
         sleeve = self.pipe(self.socket_outer_radius, self.socket_radius, self.JOINT_LENGTH)
 
         bond = self.pipe(self.socket_radius, self.outer_radius, self.JOINT_LENGTH/2).translate((0, 0, 0 if bonded_below else self.JOINT_LENGTH/2))
 
-        return sleeve.union(bond).translate((0, 0, z - self.JOINT_LENGTH/2))
+        socket = sleeve.union(bond)
+
+        if self.tenon is Tenon.TAPERED:
+            # Narrower towards the tenon tip, as the tenon is, so the joint
+            # tightens as it goes in whatever the printer tolerance
+            mouth = self.JOINT_LENGTH if bonded_below else 0
+            wedge = (
+                cq.Workplane('XZ')
+                .polyline([
+                    (self.socket_radius - self.TENON_TAPER, self.JOINT_LENGTH/2),
+                    (self.socket_radius, self.JOINT_LENGTH/2),
+                    (self.socket_radius, mouth)
+                ])
+                .close()
+                .revolve(360, (0, 0, 0), (0, 1, 0))
+            )
+            socket = socket.union(wedge)
+
+        rim = z + (1 if bonded_below else -1) * self.JOINT_LENGTH/2
+        inside = -1 if bonded_below else 1
+
+        return (
+            socket.translate((0, 0, z - self.JOINT_LENGTH/2))
+            .cut(self.alignment_mark(self.socket_outer_radius, rim, rim + inside * self.MARK_LENGTH))
+        )
 
     def tenon_recess(self, z, piece_above):
         direction = 1 if piece_above else -1
@@ -234,6 +287,19 @@ class BaroqueFlute:
         return (
             cq.Workplane('XZ')
             .polyline([(inner, start), (outer, start), (outer, end), (inner, end)])
+            .close()
+            .revolve(360, (0, 0, 0), (0, 1, 0))
+        )
+
+    def tenon_taper(self, z, piece_above):
+        """What to cut off the tenon so that it narrows by TENON_TAPER from
+        its shoulder to its tip."""
+        shoulder = z + (1 if piece_above else -1) * self.JOINT_LENGTH/2
+        outer = self.outer_radius + 1
+
+        return (
+            cq.Workplane('XZ')
+            .polyline([(self.outer_radius - self.TENON_TAPER, z), (outer, z), (outer, shoulder), (self.outer_radius, shoulder)])
             .close()
             .revolve(360, (0, 0, 0), (0, 1, 0))
         )
@@ -253,6 +319,12 @@ class BaroqueFlute:
     def shape_tenon(self, piece, z, piece_above):
         if self.tenon is Tenon.RECESSED:
             piece = piece.cut(self.tenon_chamfer(z, piece_above)).cut(self.tenon_recess(z, piece_above))
+        elif self.tenon is Tenon.TAPERED:
+            piece = piece.cut(self.tenon_chamfer(z, piece_above)).cut(self.tenon_taper(z, piece_above))
+
+        direction = 1 if piece_above else -1
+        shoulder = z + direction * self.JOINT_LENGTH/2
+        piece = piece.cut(self.alignment_mark(self.outer_radius, shoulder, shoulder + direction * self.MARK_LENGTH))
 
         return piece
 
@@ -303,7 +375,7 @@ class BaroqueFlute:
             .intersect(cq.Workplane('XY').box(self.hinge_outer_radius, self.HINGE_WIDTH, self.JOINT_LENGTH).translate(box_center))
             .cut(cq.Workplane('XY').circle(self.socket_radius).extrude(self.JOINT_LENGTH))
             .cut(cq.Workplane('XY').box(self.hinge_outer_radius, self.KEY_WIDTH + self.HINGE_SLOT_CLEARANCE, self.JOINT_LENGTH).translate(box_center))
-            .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.key_pivot_hole_radius).translate((self.key_pivot_radius, 0, self.JOINT_LENGTH/2)))
+            .cut(cq.Workplane('XZ').cylinder(self.HINGE_WIDTH, self.hinge_pivot_hole_radius).translate((self.key_pivot_radius, 0, self.JOINT_LENGTH/2)))
             .translate((0, 0, self.foot_joint_z - self.JOINT_LENGTH/2))
         )
 
@@ -374,9 +446,12 @@ class BaroqueFlute:
             cq.Workplane('YZ')
             .cylinder(self.KEY_THICKNESS, self.PAD_RADIUS)
             .union(
-                cq.Workplane('YZ')
-                .cylinder(self.PAD_PLUG_LENGTH * 2, self.keyed_hole_radius - self.PAD_PLUG_CLEARANCE)
-                .translate((-self.KEY_THICKNESS/2, 0, 0))
+                # Conical, so it centres itself in the hole and closes it
+                # at its rim whatever the printer tolerance
+                cq.Solid.makeCone(
+                    self.keyed_hole_radius, self.keyed_hole_radius - self.PAD_PLUG_TAPER, self.PAD_PLUG_LENGTH,
+                    cq.Vector(-self.KEY_THICKNESS/2, 0, 0), cq.Vector(-1, 0, 0)
+                )
             )
             .translate((self.outer_radius + self.KEY_THICKNESS/2 + self.PAD_SEAT_HEIGHT, 0, self.keyed_hole_z))
             .cut(pad_key_slot)
