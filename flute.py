@@ -20,10 +20,6 @@ class KeyAction(Enum):
     MAGNETS = auto()
 
 class BaroqueFlute:
-    MARK_WIDTH = 0.8
-    MARK_DEPTH = 0.4
-    MARK_LENGTH = 4
-
     BORE_DIAMETER = 19
 
     WALL_THICKNESS = 1.5
@@ -44,6 +40,13 @@ class BaroqueFlute:
     KEY_PROFILE_FILE = Path(__file__).with_name('key.dxf')
     KEY_ANGLE_DEGREES = 6
 
+    MARK_DEPTH = 0.5
+    MARK_WIDTH = 0.8
+    MARK_LENGTH = 4
+    MARK_DOT_DIAMETER = 1.5
+    MARK_DOT_DISTANCE = 4
+    MARK_ANGLE_DEGREES = 180
+
     SPLIT_HOLE = 5
     SPLIT_BRIDGE_WIDTH = 1
     SPLIT_BRIDGE_DEPTH = 1
@@ -53,21 +56,13 @@ class BaroqueFlute:
 
     HINGE_WIDTH = 15
     HINGE_RADIAL_EXTENT = 7.5
-    HINGE_SLOT_CLEARANCE = 0.4
+    HINGE_SLOT_CLEARANCE = 0.3
 
     BODY_SPLIT_AFTER_HOLE = 3
 
-    PIVOT_DIAMETERS = {Pivot.BRASS: 1, Pivot.FILAMENT: 1.75}
-    PIVOT_KEY_CLEARANCES = {Pivot.BRASS: 0.2, Pivot.FILAMENT: 0.3}
-    PIVOT_HINGE_CLEARANCES = {Pivot.BRASS: 0.2, Pivot.FILAMENT: 0.1}
-
-    PAD_RADIUS = 6.5
-    PAD_SEAT_WALL = 1
-    PAD_PLUG_TAPER = 0.4
-    PAD_SEAT_DEPTH = 2
-    PAD_SEAT_HEIGHT = 1
-    PAD_PLUG_LENGTH = 1.2
-    PAD_KEY_SLOT_CLEARANCE = 1
+    BRASS_DIAMETER = 1
+    BRASS_KEY_CLEARANCE = 0.2
+    BRASS_HINGE_CLEARANCE = 0.2
 
     LENGTH_ABOVE_BLOW_HOLE = 70
     LENGTH_BELOW_BLOW_HOLE = 518.4
@@ -75,6 +70,10 @@ class BaroqueFlute:
     BLOW_HOLE_DIAMETER = 8
     BLOW_HOLE_RING_WIDTH = 25
     BLOW_HOLE_CHIMNEY_HEIGHT = 3
+
+    FILAMENT_DIAMETER = 1.75
+    FILAMENT_KEY_CLEARANCE = 0.3
+    FILAMENT_HINGE_CLEARANCE = 0.1
 
     TONE_HOLE_DIAMETER = 6
     TONE_HOLE_POSITIONS = (219.9, 256.7, 293.9, 337.9, 370.7, 406.2, 452.0)
@@ -92,8 +91,17 @@ class BaroqueFlute:
     MAGNET_DIAMETER = 4
     MAGNET_BOSS_WALL = 1
     MAGNET_THICKNESS = 2
-    MAGNET_POCKET_CLEARANCE = 0.05
+    MAGNET_POCKET_CLEARANCE = 0.1
     MAGNET_DISTANCE_FROM_PIVOT = 6.5
+
+    PAD_RADIUS = 6.5
+    PAD_SEAT_WALL = 1
+    PAD_SEAT_DEPTH = 2
+    PAD_SEAT_HEIGHT = 1
+    PAD_PLUG_LENGTH = 1.2
+    PAD_FACE_CLEARANCE = 0.3
+    PAD_KEY_SLOT_CLEARANCE = 1
+    PAD_PLUG_HALF_ANGLE_DEGREES = 45
 
     TENON_TAPER = 0.2
     TENON_CHAMFER = 0.5
@@ -101,7 +109,7 @@ class BaroqueFlute:
     TENON_RECESS_TIP_MARGIN = 1.5
     TENON_RECESS_SHOULDER_MARGIN = 1.5
 
-    def __init__(self, key_action=KeyAction.MAGNETS, tenon=Tenon.TAPERED, pivot=Pivot.FILAMENT):
+    def __init__(self, key_action=KeyAction.MAGNETS, tenon=Tenon.TAPERED, pivot=Pivot.BRASS):
         self.tenon = tenon
 
         self.pivot = pivot
@@ -123,9 +131,15 @@ class BaroqueFlute:
         self.hinge_outer_radius = self.socket_outer_radius + self.HINGE_RADIAL_EXTENT
 
         self.key_pivot_radius = self.socket_outer_radius + self.KEY_PIVOT_OFFSET
-        self.key_pivot_hole_radius = (self.PIVOT_DIAMETERS[pivot] + self.PIVOT_KEY_CLEARANCES[pivot]) / 2
 
-        self.hinge_pivot_hole_radius = (self.PIVOT_DIAMETERS[pivot] + self.PIVOT_HINGE_CLEARANCES[pivot]) / 2
+        if pivot is Pivot.BRASS:
+            self.key_pivot_hole_radius = (self.BRASS_DIAMETER + self.BRASS_KEY_CLEARANCE) / 2
+
+            self.hinge_pivot_hole_radius = (self.BRASS_DIAMETER + self.BRASS_HINGE_CLEARANCE) / 2
+        else:
+            self.key_pivot_hole_radius = (self.FILAMENT_DIAMETER + self.FILAMENT_KEY_CLEARANCE) / 2
+
+            self.hinge_pivot_hole_radius = (self.FILAMENT_DIAMETER + self.FILAMENT_HINGE_CLEARANCE) / 2
 
         split = self.BODY_SPLIT_AFTER_HOLE
 
@@ -157,21 +171,19 @@ class BaroqueFlute:
             return self.hole(outer_diameter, z)
 
         inner_radius = inner_diameter/2
-        outer_radius =  outer_diameter/2
+        outer_radius = outer_diameter/2
 
         collar_bottom = self.outer_radius - self.hole_collar(outer_diameter)
 
-        taper = (outer_radius - inner_radius) / (collar_bottom - self.inner_radius)
-
         start = self.inner_radius - self.WALL_THICKNESS
 
-        start_radius = inner_radius - taper * (self.inner_radius - start)
+        bottom = cq.Solid.makeCylinder(inner_radius, self.inner_radius - start, cq.Vector(start, 0, z), cq.Vector(1, 0, 0))
 
-        cone = cq.Solid.makeCone(start_radius, outer_radius, collar_bottom - start, cq.Vector(start, 0, z), cq.Vector(1, 0, 0))
+        cone = cq.Solid.makeCone(inner_radius, outer_radius, collar_bottom - self.inner_radius, cq.Vector(self.inner_radius, 0, z), cq.Vector(1, 0, 0))
 
         collar = cq.Solid.makeCylinder(outer_radius, self.outer_radius + 1 - collar_bottom, cq.Vector(collar_bottom, 0, z), cq.Vector(1, 0, 0))
 
-        return cone.fuse(collar)
+        return bottom.fuse(cone).fuse(collar)
 
     def blow_hole_ring(self):
         return self.pipe(self.blow_hole_top, self.inner_radius, self.BLOW_HOLE_RING_WIDTH).translate((0, 0, self.z(0) - self.BLOW_HOLE_RING_WIDTH/2))
@@ -226,17 +238,27 @@ class BaroqueFlute:
 
         return piece
 
-    def alignment_mark(self, radius, start, end):
-        low = min(start, end)
-        high = max(start, end)
+    def alignment_dot(self, z):
+        overshoot = 1
 
-        return (
+        top_radius = self.MARK_DOT_DIAMETER/2 * (self.MARK_DEPTH + overshoot) / self.MARK_DEPTH
+
+        dot = cq.Solid.makeCone(0, top_radius, self.MARK_DEPTH + overshoot, cq.Vector(self.socket_outer_radius - self.MARK_DEPTH, 0, z), cq.Vector(1, 0, 0))
+
+        return dot.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), self.MARK_ANGLE_DEGREES)
+
+    def alignment_line(self, shoulder, direction):
+        end = shoulder + direction * self.MARK_LENGTH
+
+        line = (
             cq.Workplane('XY')
-            .box(2 * self.MARK_DEPTH, self.MARK_WIDTH, high - low)
-            .translate((-radius, 0, (low + high) / 2))
+            .box(2 * self.MARK_DEPTH, self.MARK_WIDTH, self.MARK_LENGTH)
+            .translate((self.outer_radius, 0, (shoulder + end) / 2))
         )
 
-    def socket(self, z, bonded_below):
+        return line.rotate((0, 0, 0), (0, 0, 1), self.MARK_ANGLE_DEGREES)
+
+    def socket(self, z, bonded_below, marked=True):
         sleeve = self.pipe(self.socket_outer_radius, self.socket_radius, self.JOINT_LENGTH)
 
         bond = self.pipe(self.socket_radius, self.outer_radius, self.JOINT_LENGTH/2).translate((0, 0, 0 if bonded_below else self.JOINT_LENGTH/2))
@@ -259,14 +281,16 @@ class BaroqueFlute:
 
             socket = socket.union(wedge)
 
-        rim = z + (1 if bonded_below else -1) * self.JOINT_LENGTH/2
+        socket = socket.translate((0, 0, z - self.JOINT_LENGTH/2))
 
-        inside = -1 if bonded_below else 1
+        if marked:
+            rim = z + (1 if bonded_below else -1) * self.JOINT_LENGTH/2
 
-        return (
-            socket.translate((0, 0, z - self.JOINT_LENGTH/2))
-            .cut(self.alignment_mark(self.socket_outer_radius, rim, rim + inside * self.MARK_LENGTH))
-        )
+            inside = -1 if bonded_below else 1
+
+            socket = socket.cut(self.alignment_dot(rim + inside * self.MARK_DOT_DISTANCE))
+
+        return socket
 
     def tenon_recess(self, z, piece_above):
         direction = 1 if piece_above else -1
@@ -310,17 +334,18 @@ class BaroqueFlute:
             .revolve(360, (0, 0, 0), (0, 1, 0))
         )
 
-    def shape_tenon(self, piece, z, piece_above):
+    def shape_tenon(self, piece, z, piece_above, marked=True):
         if self.tenon is Tenon.RECESSED:
             piece = piece.cut(self.tenon_chamfer(z, piece_above)).cut(self.tenon_recess(z, piece_above))
         elif self.tenon is Tenon.TAPERED:
             piece = piece.cut(self.tenon_chamfer(z, piece_above)).cut(self.tenon_taper(z, piece_above))
 
-        direction = 1 if piece_above else -1
+        if marked:
+            direction = 1 if piece_above else -1
 
-        shoulder = z + direction * self.JOINT_LENGTH/2
+            shoulder = z + direction * self.JOINT_LENGTH/2
 
-        piece = piece.cut(self.alignment_mark(self.outer_radius, shoulder, shoulder + direction * self.MARK_LENGTH))
+            piece = piece.cut(self.alignment_line(shoulder, direction))
 
         return piece
 
@@ -387,7 +412,7 @@ class BaroqueFlute:
     def lower_body(self):
         lower_body = self.segment(self.body_joint_z, self.foot_joint_z)
         lower_body = self.shape_tenon(lower_body, self.body_joint_z, piece_above=True)
-        lower_body = self.shape_tenon(lower_body, self.foot_joint_z, piece_above=False)
+        lower_body = self.shape_tenon(lower_body, self.foot_joint_z, piece_above=False, marked=False)
 
         return lower_body
 
@@ -395,7 +420,7 @@ class BaroqueFlute:
         foot = (
             self.segment(self.foot_joint_z)
             .union(self.pad_seat())
-            .union(self.socket(self.foot_joint_z, bonded_below=False).union(self.hinge()))
+            .union(self.socket(self.foot_joint_z, bonded_below=False, marked=False).union(self.hinge()))
         )
 
         if self.key_action is KeyAction.MAGNETS:
@@ -439,16 +464,20 @@ class BaroqueFlute:
 
         pad_key_slot = cq.Workplane('YZ').box(self.KEY_WIDTH, self.KEY_LENGTH + self.PAD_KEY_SLOT_CLEARANCE, self.KEY_THICKNESS).val().moved(self.key_pivot)
 
+        face = self.outer_radius + self.PAD_SEAT_HEIGHT + self.PAD_FACE_CLEARANCE
+
+        slope = math.tan(math.radians(self.PAD_PLUG_HALF_ANGLE_DEGREES))
+
+        face_radius = self.keyed_hole_radius + self.PAD_FACE_CLEARANCE * slope
+        tip_radius = face_radius - self.PAD_PLUG_LENGTH * slope
+
+        plug = cq.Solid.makeCone(tip_radius, face_radius, self.PAD_PLUG_LENGTH, cq.Vector(face - self.PAD_PLUG_LENGTH, 0, self.keyed_hole_z), cq.Vector(1, 0, 0))
+
         pad = (
             cq.Workplane('YZ')
             .cylinder(self.KEY_THICKNESS, self.PAD_RADIUS)
-            .union(
-                cq.Solid.makeCone(
-                    self.keyed_hole_radius, self.keyed_hole_radius - self.PAD_PLUG_TAPER, self.PAD_PLUG_LENGTH,
-                    cq.Vector(-self.KEY_THICKNESS/2, 0, 0), cq.Vector(-1, 0, 0)
-                )
-            )
-            .translate((self.outer_radius + self.KEY_THICKNESS/2 + self.PAD_SEAT_HEIGHT, 0, self.keyed_hole_z))
+            .translate((face + self.KEY_THICKNESS/2, 0, self.keyed_hole_z))
+            .union(plug)
             .cut(pad_key_slot)
         )
 
@@ -460,7 +489,7 @@ class BaroqueFlute:
 GREEN = 'hsl(120, 100%, 45%)'
 YELLOW = 'hsl(55, 100%, 50%)'
 
-OPACITY = 1
+OPACITY = 0.5
 
 flute = BaroqueFlute()
 
