@@ -11,6 +11,8 @@ from pathlib import Path
 import cadquery as cq
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# The viewer runs this file again on every load: take tube.py as it is now
+sys.modules.pop('tube', None)
 
 from tube import FLUTE_PATH, KraftTube, load_flute, move
 
@@ -18,8 +20,8 @@ class KraftCase:
     LID_HEIGHT = 50
     LID_CLEARANCE = 0.5
 
-    TEXT_FONT = 'Georgia'
     TEXT_DEPTH = 0.4
+    TEXT_FONT_PATH = 'C:/Windows/Fonts/Futura Md BT Medium.ttf'
 
     LABEL_THICKNESS = 0.3
 
@@ -64,9 +66,15 @@ class KraftCase:
         text = (
             cq.Workplane('XZ').text(
                 self.tube.LABEL_TEXT, self.tube.LABEL_FONT_SIZE, 2 * surface,
-                font=self.TEXT_FONT, halign='center', valign='center'
+                fontPath=self.TEXT_FONT_PATH, halign='center', valign='center'
             )
-            .translate((0, 0, height/2))
+            # Along the tube, read from the bottom up
+            .rotate((0, 0, 0), (0, 1, 0), -90)
+        )
+        # Centred on its outline, not on the font baseline
+        box = text.val().BoundingBox()
+        text = (
+            text.translate((-box.center.x, 0, height/2 - box.center.z))
             .intersect(shell)
             .translate((0, 0, bottom))
         )
@@ -100,23 +108,21 @@ class KraftCase:
         ]
 
     def pieces(self):
-        """Every piece standing on the bottom disc in its pocket."""
+        """Every piece standing on the bottom disc in its pocket, as its solids."""
         plan, tube = self.plan, self.tube
         pieces = []
 
         for solids, flipped, (turn, x, y) in zip(plan.solids, plan.flipped, plan.places):
-            piece = cq.Compound.makeCompound(solids)
-
             if flipped:
-                piece = piece.rotate(cq.Vector(0, 0, 0), cq.Vector(1, 0, 0), 180)
+                solids = [solid.rotate(cq.Vector(0, 0, 0), cq.Vector(1, 0, 0), 180) for solid in solids]
 
-            lowest = piece.BoundingBox().zmin
-            piece = (
-                piece.translate(cq.Vector(0, 0, tube.TUBE_WALL + tube.BOARD_THICKNESS - lowest))
+            lowest = cq.Compound.makeCompound(solids).BoundingBox().zmin
+            pieces.append([
+                solid.translate(cq.Vector(0, 0, tube.TUBE_WALL + tube.BOARD_THICKNESS - lowest))
                 .rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), turn)
                 .translate(cq.Vector(x, y, 0))
-            )
-            pieces.append(piece)
+                for solid in solids
+            ])
 
         return pieces
 
@@ -126,6 +132,7 @@ PAPER = 'hsl(40, 40%, 92%)'
 INK = 'hsl(20, 30%, 15%)'
 BOARD = 'hsl(35, 30%, 45%)'
 GREEN = 'hsl(120, 100%, 45%)'
+YELLOW = 'hsl(55, 100%, 50%)'
 
 SEE_THROUGH = 0.35
 OPACITY = 1
@@ -142,5 +149,7 @@ show_object(text, INK, OPACITY)
 for disc in case.discs():
     show_object(disc, BOARD, OPACITY)
 
-for piece in case.pieces():
-    show_object(piece, GREEN, OPACITY)
+# The first solid is the piece itself, the others are the key and its hinge
+for body, *key in case.pieces():
+    show_object(body, GREEN, OPACITY)
+    show_object(key, YELLOW, OPACITY)

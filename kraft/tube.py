@@ -37,10 +37,11 @@ class KraftTube:
     COLOR_CUT = '#000000'
     COLOR_ENGRAVE = '#ff0000'
 
-    LABEL_TEXT = 'Flute'
-    LABEL_HEIGHT = 60
+    LABEL_FONT = 'Futura Md BT'
+    LABEL_TEXT = 'Traverso'
+    LABEL_HEIGHT = 165
     LABEL_OVERLAP = 10
-    LABEL_FONT_SIZE = 14
+    LABEL_FONT_SIZE = 34
 
     PIECE_SPACING = 2
 
@@ -94,14 +95,25 @@ class KraftTube:
         return Polygon(shape.exterior)
 
     def pocket(self, solids):
-        """The outline of the end the piece stands on, the narrower one, and
-        whether that end is the top of the piece in the flute."""
+        """The outline of the end the piece stands on, and whether that end is
+        the top of the piece in the flute.
+
+        The piece stands on an end of its body, the first solid, that nothing
+        sticks out of, or it would rest on the key; the narrower one if both
+        are free.
+        """
         bounds = cq.Compound.makeCompound(solids).BoundingBox()
+        body = solids[0].BoundingBox()
         depth = self.POCKET_LAYERS * self.BOARD_THICKNESS
 
         low = self.footprint(solids, bounds.zmin, bounds.zmin + depth)
         high = self.footprint(solids, bounds.zmax - depth, bounds.zmax)
 
+        low_free = bounds.zmin >= body.zmin - self.FOOTPRINT_TOLERANCE
+        high_free = bounds.zmax <= body.zmax + self.FOOTPRINT_TOLERANCE
+
+        if low_free != high_free:
+            return (low, False) if low_free else (high, True)
         return (low, False) if low.area <= high.area else (high, True)
 
     def layout(self, footprints):
@@ -206,8 +218,10 @@ class KraftTube:
 
         around = math.pi * plan.outer + self.LABEL_OVERLAP
         band = Polygon([(0, 0), (around, 0), (around, self.LABEL_HEIGHT), (0, self.LABEL_HEIGHT)])
-        text = (f'<text x="{(around - self.LABEL_OVERLAP)/2:.2f}" y="{self.LABEL_HEIGHT/2:.2f}" '
-                f'font-family="serif" font-size="{self.LABEL_FONT_SIZE}" text-anchor="middle" '
+        # The name runs along the tube, read from the bottom up
+        x, y = (around - self.LABEL_OVERLAP)/2, self.LABEL_HEIGHT/2
+        text = (f'<text x="{x:.2f}" y="{y:.2f}" transform="rotate(-90 {x:.2f} {y:.2f})" '
+                f'font-family="{self.LABEL_FONT}" font-size="{self.LABEL_FONT_SIZE}" text-anchor="middle" '
                 f'dominant-baseline="middle" fill="{self.COLOR_ENGRAVE}">{self.LABEL_TEXT}</text>')
         write_svg(OUTPUT_DIR / 'label.svg', around, self.LABEL_HEIGHT, [svg_shape(band, self.COLOR_CUT), text])
 
