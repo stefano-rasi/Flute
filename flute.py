@@ -36,13 +36,14 @@ class BaroqueFlute:
     KEY_LENGTH = 40
     KEY_THICKNESS = 4
     KEY_PIVOT_OFFSET = 4
-    KEY_PADDLE_FLARE = 6
+    KEY_PADDLE_FLARE = 9
     KEY_ANGLE_DEGREES = 6
     KEY_STOP_DIAMETER = 4
     KEY_STOP_DISTANCE = 13
-    KEY_PADDLE_RADIUS = 5
+    KEY_PADDLE_RADIUS = 5.2
     KEY_TRAVEL_DEGREES = 8
-    KEY_PADDLE_DISTANCE = 17
+    KEY_PADDLE_DISTANCE = 21
+    KEY_PADDLE_JOIN_DEGREES = 15
 
     MARK_DEPTH = 0.5
     MARK_WIDTH = 1
@@ -438,12 +439,13 @@ class BaroqueFlute:
 
         flare_start = self.KEY_PADDLE_FLARE - self.KEY_PADDLE_DISTANCE
 
-        distance = math.hypot(half_width, self.KEY_PADDLE_FLARE)
+        join = math.radians(self.KEY_PADDLE_JOIN_DEGREES)
 
-        angle = math.atan2(self.KEY_PADDLE_FLARE, half_width) - math.acos(self.KEY_PADDLE_RADIUS / distance)
+        join_x = self.KEY_PADDLE_RADIUS * math.cos(join)
+        join_y = self.KEY_PADDLE_RADIUS * math.sin(join) - self.KEY_PADDLE_DISTANCE
 
-        tangent_x = self.KEY_PADDLE_RADIUS * math.cos(angle)
-        tangent_y = self.KEY_PADDLE_RADIUS * math.sin(angle) - self.KEY_PADDLE_DISTANCE
+        start = (join_x - half_width, join_y - flare_start)
+        end = (math.sin(join), -math.cos(join))
 
         tip = -self.KEY_PADDLE_DISTANCE - self.KEY_PADDLE_RADIUS
 
@@ -452,9 +454,9 @@ class BaroqueFlute:
             .moveTo(-half_width, self.KEY_LENGTH/2)
             .lineTo(half_width, self.KEY_LENGTH/2)
             .lineTo(half_width, flare_start)
-            .lineTo(tangent_x, tangent_y)
-            .threePointArc((0, tip), (-tangent_x, tangent_y))
-            .lineTo(-half_width, flare_start)
+            .spline([(join_x, join_y)], tangents=[start, end], includeCurrent=True)
+            .threePointArc((0, tip), (-join_x, join_y))
+            .spline([(-half_width, flare_start)], tangents=[(end[0], -end[1]), (start[0], -start[1])], includeCurrent=True)
             .close()
         )
 
@@ -531,7 +533,7 @@ class BaroqueFlute:
 GREEN = 'hsl(120, 100%, 45%)'
 YELLOW = 'hsl(55, 100%, 50%)'
 
-OPACITY = 0.5
+OPACITY = 1
 
 flute = BaroqueFlute()
 
