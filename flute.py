@@ -16,6 +16,7 @@ class KeyAction(Enum):
 
 class BaroqueFlute:
     BORE_DIAMETER = 19
+    BORE_FOOT_DIAMETER = 14
 
     WALL_THICKNESS = 1.5
 
@@ -254,6 +255,13 @@ class BaroqueFlute:
         )
 
         return boss.val().moved(self.key_pivot), self.magnet_pocket(pocket_bottom).val().moved(self.key_pivot)
+
+    def bore_radius(self, position_from_blow_hole):
+        """Bore radius: BORE_DIAMETER down to the head joint, then a cone to BORE_FOOT_DIAMETER at the foot end."""
+        start = self.HEAD_JOINT_FROM_BLOW_HOLE
+        share = (position_from_blow_hole - start) / (self.LENGTH_BELOW_BLOW_HOLE - start)
+
+        return self.inner_radius + (self.BORE_FOOT_DIAMETER - self.BORE_DIAMETER) / 2 * min(max(share, 0), 1)
 
     def hinge(self):
         box_center = (self.hinge_outer_radius/2, 0, self.JOINT_LENGTH/2)

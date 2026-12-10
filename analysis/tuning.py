@@ -16,7 +16,9 @@ the fingering the model plays best at the start; going further costs
 EXCESS_WEIGHT per square cent instead of being forbidden.
 """
 
+import functools
 import math
+import multiprocessing
 import os
 import sys
 
@@ -38,12 +40,12 @@ TARGETS = [
 
 PASSES = 4
 SEARCH_STEP = 1
-FINGER_SPACING = (25, 40)
+FINGER_SPACING = (22, 45)
 SOCKET_MARGIN = 2
 POSITION_STEP = 5
 DIAMETER_STEP = 0.5
 TOLERANCE_CENTS = 0.1
-MAX_HOLE_DIAMETER = 8
+MAX_HOLE_DIAMETER = 6
 MIN_HOLE_SPACING = 12
 MIN_HOLE_DIAMETER = 5
 SECANT_ITERATIONS = 8
@@ -59,9 +61,8 @@ EXTRA_CENTS = 15
 CORK_DISTANCES = range(18, 29)
 FEASIBLE_CENTS = 0.5
 
-# F4 stays out: no single hole fingering plays it in tune
 EXTRA_NOTES = [
-    'G#4', 'A#4', 'C5',
+    'F4', 'G#4', 'A#4', 'C5',
     'D5', 'D#5', 'E5', 'F5', 'F#5', 'G5', 'G#5', 'A5', 'A#5', 'B5', 'C6', 'C#6',
 ]
 
@@ -367,30 +368,65 @@ def report(model, length, positions, diameters):
         print(f'{fingering:<12}{"open" if key_open else "":<6}{name:<5}{cents(model, fingering, key_open, frequency_of(name)):+.1f} cents')
 
 
+def balance_cork(path, cork):
+    """Tune and balance the flute at one cork distance, in a worker process."""
+    model = acoustics.Model(acoustics.load_flute(path))
+    model.cork = cork
+
+    if not tune(model):
+        return cork, None
+
+    length, positions, diameters = balance(model)
+
+    return cork, {
+        'cost': model.balance_cost,
+        'violation': model.balance_violation,
+        'extra_cents': model.extra_cents,
+        'result': (length, positions, diameters),
+    }
+
+
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else acoustics.FLUTE_PATH
 
-    # The cork moves every note at once, so each distance gets its own tuning and balance
+    # The cork moves every note at once, so each distance gets its own tuning
+    # and balance; they are independent, so each runs on its own core
+    pool = multiprocessing.Pool(min(len(CORK_DISTANCES), os.cpu_count()))
     best = None
-    for cork in CORK_DISTANCES:
-        model = acoustics.Model(acoustics.load_flute(path))
-        model.cork = cork
-        result = balance(model) if tune(model) else None
-        worst = max(abs(cents) for _, _, cents in model.extra_cents)
-        feasible = model.balance_violation <= FEASIBLE_CENTS
-        print(f'Cork {cork:2} mm: cost {model.balance_cost:8.1f}, worst extra note {worst:+5.1f} cents, violation {model.balance_violation:.1f}')
+
+    for cork, found in pool.imap_unordered(functools.partial(balance_cork, path), CORK_DISTANCES):
+        if found is None:
+            print(f'Cork {cork:2} mm: the scale does not tune')
+            continue
+
+        worst = max(abs(cents) for _, _, cents in found['extra_cents'])
+        print(f'Cork {cork:2} mm: cost {found["cost"]:8.1f}, worst extra note {worst:+5.1f} cents, violation {found["violation"]:.1f}')
 
         # SLSQP often stops at the edge of the constraints: keep only the corks that respect them
-        if feasible and (best is None or model.balance_cost < best[0].balance_cost):
-            best = model, result
+        if found['violation'] <= FEASIBLE_CENTS and (best is None or found['cost'] < best[1]['cost']):
+            best = cork, found
 
-    model, result = best
+    # The workers would crash in the OpenCascade teardown on a clean exit
+    pool.terminate()
+
+    if best is None:
+        print('No cork keeps every note within its limits')
+        return
+
+    cork, found = best
+    length, positions, diameters = found['result']
+
+    model = acoustics.Model(acoustics.load_flute(path))
+    model.cork = cork
+    model.length = length
+    model.holes = [(position, diameter / 2000, outer) for (_, _, outer), position, diameter in zip(model.holes, positions, diameters)]
+
     print()
     print(f'Balanced within {BALANCE_CENTS} cents:')
-    report(model, *result)
+    report(model, length, positions, diameters)
     print()
 
-    for name, fingering, cents in model.extra_cents:
+    for name, fingering, cents in found['extra_cents']:
         print(f'{fingerings.display(fingering):<12}{name:<5}{cents:+.1f} cents')
 
 
