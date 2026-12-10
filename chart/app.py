@@ -3,18 +3,23 @@
 Run with `python chart/app.py [path/to/flute.py]` and open http://localhost:5000.
 The chart is computed again whenever flute.py changes, which takes about
 half a minute because every fingering is searched for the best one.
+
+/pdf/it and /pdf/en serve the one page chart engraved by lily.py. It is
+engraved again when flute.py or lily.py changed since the last time.
 """
 
+import importlib
 import os
 import sys
 from pathlib import Path
 
-from flask import Flask, render_template
+from flask import Flask, abort, render_template, send_file
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'analysis'))
 
 import acoustics
 import fingerings
+import lily
 
 PORT = 5000
 
@@ -28,6 +33,7 @@ app = Flask(__name__)
 
 flute_path = Path(sys.argv[1] if len(sys.argv) > 1 else acoustics.FLUTE_PATH).resolve()
 cache = {}
+lily_loaded = Path(lily.__file__).stat().st_mtime
 
 
 def tuning_class(cents):
@@ -103,7 +109,29 @@ def index():
         in_tune=IN_TUNE_CENTS,
         close=CLOSE_CENTS,
         penalty=fingerings.CHANGE_PENALTY_CENTS,
+        languages=list(lily.TEXTS),
     )
+
+
+@app.route('/pdf/<language>')
+def pdf(language):
+    global lily, lily_loaded
+
+    if language not in lily.TEXTS:
+        abort(404)
+
+    target = lily.pdf_path(language)
+    script = Path(lily.__file__)
+    changed = max(flute_path.stat().st_mtime, script.stat().st_mtime)
+
+    if not target.exists() or target.stat().st_mtime < changed:
+        # Pick up edits to lily.py without restarting the server
+        if script.stat().st_mtime > lily_loaded:
+            lily = importlib.reload(lily)
+            lily_loaded = script.stat().st_mtime
+        lily.build(acoustics.Model(acoustics.load_flute(flute_path)))
+
+    return send_file(target, mimetype='application/pdf', max_age=0)
 
 
 if __name__ == '__main__':
