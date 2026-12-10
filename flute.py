@@ -99,6 +99,15 @@ class BaroqueFlute:
     MAGNET_POCKET_CLEARANCE = 0.1
     MAGNET_DISTANCE_FROM_PIVOT = 6.5
 
+    ENGRAVING_FONT = 'Futura Md BT'
+    ENGRAVING_TEXT = 'Traverso'
+    ENGRAVING_DEPTH = 0.4
+    ENGRAVING_VERSION = 'v0.1.0'
+    ENGRAVING_FONT_SIZE = 6
+    ENGRAVING_LINE_SPACING = 6
+    ENGRAVING_ANGLE_DEGREES = 180
+    ENGRAVING_VERSION_FONT_SIZE = 4
+
     PAD_RADIUS = 6.5
     PAD_SEAT_WALL = 1
     PAD_SEAT_DEPTH = 2
@@ -406,8 +415,32 @@ class BaroqueFlute:
             .translate((0, 0, self.foot_joint_z - self.JOINT_LENGTH/2))
         )
 
+    def engraving(self, text, font_size, z, line):
+        letters = (
+            cq.Workplane('YZ')
+            .text(text, font_size, self.outer_radius + 1, font=self.ENGRAVING_FONT, halign='center', valign='center')
+            .translate((0, 0, line))
+            .rotate((0, 0, 0), (1, 0, 0), 90)
+            .translate((0, 0, z))
+        )
+
+        shell = self.pipe(self.outer_radius + 1, self.outer_radius - self.ENGRAVING_DEPTH, self.length)
+
+        return letters.intersect(shell).rotate((0, 0, 0), (0, 0, 1), self.ENGRAVING_ANGLE_DEGREES)
+
     def head(self):
-        return self.segment(0, self.head_joint_z).union(self.socket(self.head_joint_z, bonded_below=True))
+        head = self.segment(0, self.head_joint_z).union(self.socket(self.head_joint_z, bonded_below=True))
+
+        top = self.z(0) + self.BLOW_HOLE_RING_WIDTH/2
+        bottom = self.head_joint_z - self.JOINT_LENGTH/2
+
+        center = (top + bottom) / 2
+
+        name = self.engraving(self.ENGRAVING_TEXT, self.ENGRAVING_FONT_SIZE, center, self.ENGRAVING_LINE_SPACING/2)
+
+        version = self.engraving(self.ENGRAVING_VERSION, self.ENGRAVING_VERSION_FONT_SIZE, center, -self.ENGRAVING_LINE_SPACING/2)
+
+        return head.cut(name).cut(version)
 
     def upper_body(self):
         upper_body = self.shape_tenon(self.segment(self.head_joint_z, self.body_joint_z), self.head_joint_z, piece_above=True)
