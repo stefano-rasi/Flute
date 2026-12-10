@@ -86,6 +86,9 @@
     {% if flute.SPLIT_HOLE is defined %}
     <span>hole {{ flute.SPLIT_HOLE }} split in two</span>
     {% endif %}
+    <span>printable chart:
+      {% for language in languages %}<a href="{{ url_for('pdf', language=language) }}">{{ language }}</a>{{ ' · ' if not loop.last }}{% endfor %}
+    </span>
   </div>
 
   <table>
