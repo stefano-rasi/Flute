@@ -61,6 +61,7 @@ DIAMETER_WEIGHT = 1
 EXTRA_CENTS = 12
 CORK_DISTANCES = range(18, 29)
 FEASIBLE_CENTS = 0.5
+CORK_TIMEOUT = 300
 RIGHT_HAND_SPREAD = 4
 
 EXTRA_NOTES = [
@@ -402,7 +403,17 @@ def main():
     pool = multiprocessing.Pool(min(len(CORK_DISTANCES), os.cpu_count()))
     best = None
 
-    for cork, found in pool.imap_unordered(functools.partial(balance_cork, path), CORK_DISTANCES):
+    results = pool.imap_unordered(functools.partial(balance_cork, path), CORK_DISTANCES)
+
+    for _ in CORK_DISTANCES:
+        # Now and then the optimizer never ends on one cork: give up on it
+        # rather than wait forever, the others are done by then
+        try:
+            cork, found = results.next(timeout=CORK_TIMEOUT)
+        except multiprocessing.TimeoutError:
+            print(f'The other corks took over {CORK_TIMEOUT} s: skipped')
+            break
+
         if found is None:
             print(f'Cork {cork:2} mm: the scale does not tune')
             continue
